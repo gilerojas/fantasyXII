@@ -3,7 +3,7 @@ FantasyXII – Daily Pipeline
 
 Stages:
 
-  1. schedule_freeze()  — earliest MLB first pitch **today or next 7 calendar days** + 1 min → freeze_time.json (processed: false)
+  1. schedule_freeze()  — earliest **regular-season** first pitch (skips ST) today or next 7 days + 1 min → freeze_time.json
   2. freeze_rosters()   — after freeze_time, snapshot every fantasy roster to CSV; set processed (GitHub Actions + local)
   3. extract_stats()    — optional local: MLB box scores for rostered players (not run in CI; MLB project owns game data)
 
@@ -65,17 +65,23 @@ def _write_freeze_processed(processed: bool) -> None:
 
 def schedule_freeze(*, lookahead_days: int = 7) -> None:
     """
-    Find earliest MLB first pitch on **today** (local America/Santo_Domingo), or on the
-    next ``lookahead_days`` calendar days if today is an off-day. Writes ``freeze_time.json``.
+    Find earliest **regular-season** MLB first pitch on **today** (America/Santo_Domingo), or on the
+    next ``lookahead_days`` calendar days if that day has no regular-season games.
 
-    Roster CSVs use ``date`` as the slate date (``rosters_{date}.csv``), aligned with MLB’s schedule date.
+    Uses ``gameTypes=R`` on the Stats API so **spring training and exhibitions are ignored** for
+    freeze time (they were skewing freeze to ST slates before opening day).
+
+    Roster CSVs use ``date`` as the slate date (``rosters_{date}.csv``).
     """
     FREEZE_TIME_FILE.parent.mkdir(parents=True, exist_ok=True)
     local_today = datetime.now(LOCAL_TZ).date()
 
     for offset in range(lookahead_days + 1):
         d = (local_today + timedelta(days=offset)).isoformat()
-        url = f"https://statsapi.mlb.com/api/v1/schedule?sportId=1&date={d}"
+        url = (
+            f"https://statsapi.mlb.com/api/v1/schedule"
+            f"?sportId=1&date={d}&gameTypes=R"
+        )
         try:
             data = requests.get(url, timeout=45).json()
         except requests.RequestException as exc:
@@ -120,8 +126,8 @@ def schedule_freeze(*, lookahead_days: int = 7) -> None:
         return
 
     log.warning(
-        "No MLB games found from %s through %s (America/Santo_Domingo). "
-        "freeze_time.json not updated — run again when the schedule has games.",
+        "No regular-season (gameTypes=R) games from %s through %s "
+        "(America/Santo_Domingo). freeze_time.json not updated.",
         local_today.isoformat(),
         (local_today + timedelta(days=lookahead_days)).isoformat(),
     )

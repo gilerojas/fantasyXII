@@ -6,7 +6,7 @@ Production automation for **schedule freeze time** and **poll + freeze rosters**
 
 | Workflow | File | Cron (UTC) | Intent |
 |----------|------|------------|--------|
-| Schedule Freeze Time | `.github/workflows/schedule-freeze-time.yml` | `0 13 * * *` | Earliest MLB first pitch **today or, if today is an off-day, the next 7 calendar days** (America/Santo_Domingo) + 1 min → `data/processed/freeze_time.json` with `processed: false`, commit + push |
+| Schedule Freeze Time | `.github/workflows/schedule-freeze-time.yml` | `0 13 * * *` | Earliest **regular-season** first pitch (`gameTypes=R` on Stats API — **not** spring training) today or in the next 7 local calendar days + 1 min → `freeze_time.json`, commit + push |
 | Poll and Freeze Rosters | `.github/workflows/poll-and-freeze-rosters.yml` | `0,30 15-23 * * *` | If `processed` is false, **`date` in JSON equals today (America/Santo_Domingo)**, and `now >= freeze_time` (UTC), run freeze once; then optional rclone, `processed: true`, commit. The **date gate** stops stale `freeze_time.json` from writing `rosters_YYYY-MM-DD.csv` on the wrong calendar day when the workflow runs many times per day. |
 
 Cron comments in the YAML use **America/Santo_Domingo** as the reference (UTC−4 standard time). GitHub’s `schedule` is always **UTC**; adjust crons when DST rules matter.

@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fantasyxii"
+version = "1.0.0"
+description = "FantasyXII – Automated fantasy baseball analytics by Mallitalytics (2026)"
+requires-python = ">=3.10"
+dependencies = [
+    "dataframe_image",
+    "espn_api",
+    "matplotlib",
+    "numpy",
+    "pandas",
+    "pyarrow",
+    "pybaseball",
+    "python-dotenv",
+    "pytz",
+    "requests",
+    "seaborn",
+    "tabulate",
+    "MLB-StatsAPI",  # PyPI name; `import statsapi` in code
+]
+
+[project.scripts]
+# After `pip install -e .`, run from any directory: fantasyxii league-docs
+fantasyxii = "fantasyxii.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["fantasyxii*"]

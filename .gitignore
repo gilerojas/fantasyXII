@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# Environment
+.env
+.venv/
+env_*/
+
+# Mac
+.DS_Store
+
+# Accidental editor/duplicate copies (never commit)
+.git 2/
+
+# Logs (keep folder, ignore contents)
+logs/*
+!logs/.gitkeep
+
+# Auto-generated outputs
+outputs/
+*.png
+
+# Large data artifacts
+data/processed/daily_stats/
+# daily_rosters/ is committed so GitHub Actions can push frozen roster CSVs (FantasyX parity)
+data/processed/mlb_id_cache.json
+data/processed/team_abbr_to_id.json

@@ -1,0 +1,59 @@
+# FantasyXII — parity with FantasyX `schedule_freeze_time.yml`
+# Computes today’s MLB first-pitch + 1 min → data/processed/freeze_time.json (processed: false)
+
+name: Schedule Freeze Time
+
+on:
+  schedule:
+    - cron: "0 13 * * *" # 9:00 AM America/Santo_Domingo (UTC-4 standard; adjust for DST)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  schedule:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.PERSONAL_PAT }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install project
+        run: |
+          python -m venv .venv
+          source .venv/bin/activate
+          pip install -U pip
+          pip install -e .
+
+      - name: Load .env
+        run: |
+          echo "ESPN_LEAGUE_ID=${{ secrets.ESPN_LEAGUE_ID }}" >> .env
+          echo "ESPN_S2=${{ secrets.ESPN_S2 }}" >> .env
+          echo "ESPN_SWID=${{ secrets.ESPN_SWID }}" >> .env
+          if [ -n "${{ secrets.LEAGUE_YEAR }}" ]; then echo "LEAGUE_YEAR=${{ secrets.LEAGUE_YEAR }}" >> .env; fi
+
+      - name: Schedule freeze time
+        run: |
+          source .venv/bin/activate
+          python -m fantasyxii daily schedule-freeze
+
+      - name: Commit freeze_time.json
+        run: |
+          git config user.name 'github-actions'
+          git config user.email 'actions@github.com'
+          if [ ! -f data/processed/freeze_time.json ]; then
+            echo "No freeze_time.json (no MLB games today) — nothing to commit"
+            exit 0
+          fi
+          git add data/processed/freeze_time.json
+          if git diff --staged --quiet; then
+            echo "No changes to freeze_time.json"
+            exit 0
+          fi
+          git commit -m "chore: update freeze_time for today"
+          git push origin HEAD

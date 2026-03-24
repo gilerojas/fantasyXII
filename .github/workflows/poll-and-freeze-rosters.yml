@@ -1,0 +1,124 @@
+# FantasyXII — parity with FantasyX `poll_and_freeze_rosters.yml`
+# When wall-clock ≥ freeze_time and not yet processed, snapshot ESPN rosters and commit.
+
+name: Poll and Freeze Rosters
+
+on:
+  schedule:
+    - cron: "0,30 15-23 * * *" # every 30 min, 11:00–19:30 America/Santo_Domingo (see .docs/github_actions.md)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  poll_and_freeze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.PERSONAL_PAT }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install project
+        run: |
+          python -m venv .venv
+          source .venv/bin/activate
+          pip install -U pip
+          pip install -e .
+
+      - name: Load .env secrets
+        run: |
+          echo "ESPN_LEAGUE_ID=${{ secrets.ESPN_LEAGUE_ID }}" >> .env
+          echo "ESPN_S2=${{ secrets.ESPN_S2 }}" >> .env
+          echo "ESPN_SWID=${{ secrets.ESPN_SWID }}" >> .env
+          if [ -n "${{ secrets.LEAGUE_YEAR }}" ]; then echo "LEAGUE_YEAR=${{ secrets.LEAGUE_YEAR }}" >> .env; fi
+
+      - name: Check freeze_time and processed status
+        id: check_freeze
+        run: |
+          python3 <<'PY'
+          import json
+          import os
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          gh_out = os.environ.get("GITHUB_OUTPUT")
+          freeze_path = Path("data/processed/freeze_time.json")
+
+          def write_output(name: str, value: str) -> None:
+              if gh_out:
+                  with open(gh_out, "a", encoding="utf-8") as fh:
+                      fh.write(f"{name}={value}\n")
+              else:
+                  print(f"{name}={value}")
+
+          if not freeze_path.is_file():
+              write_output("execute_now", "false")
+              print("No freeze_time.json — run Schedule Freeze Time workflow first.")
+              raise SystemExit(0)
+
+          with freeze_path.open() as f:
+              data = json.load(f)
+
+          if data.get("processed", False):
+              write_output("execute_now", "false")
+              raise SystemExit(0)
+
+          raw = data["freeze_time"].replace("Z", "+00:00")
+          freeze_time = datetime.fromisoformat(raw)
+          if freeze_time.tzinfo is None:
+              raise SystemExit("freeze_time must include a timezone offset")
+          freeze_utc = freeze_time.astimezone(timezone.utc)
+          now = datetime.now(timezone.utc)
+
+          write_output("execute_now", "true" if now >= freeze_utc else "false")
+          PY
+
+      - name: Freeze rosters (ESPN)
+        if: steps.check_freeze.outputs.execute_now == 'true'
+        run: |
+          source .venv/bin/activate
+          python -m fantasyxii daily freeze-rosters
+
+      - name: Optional — upload rosters to Google Drive (rclone)
+        if: steps.check_freeze.outputs.execute_now == 'true'
+        env:
+          RCLONE_B64: ${{ secrets.RCLONE_CONFIG_BASE64 }}
+        run: |
+          if [ -z "$RCLONE_B64" ]; then
+            echo "Skipping rclone (secret RCLONE_CONFIG_BASE64 not set)"
+            exit 0
+          fi
+          curl -sSf https://rclone.org/install.sh | sudo bash
+          mkdir -p ~/.config/rclone
+          echo "$RCLONE_B64" | base64 --decode > ~/.config/rclone/rclone.conf
+          rclone copy data/processed/daily_rosters/ mallitalytics:FantasyXII/data/processed/daily_rosters/ --quiet
+
+      - name: Mark freeze_time as processed (FantasyX parity; also set in Python)
+        if: steps.check_freeze.outputs.execute_now == 'true'
+        run: |
+          python3 <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("data/processed/freeze_time.json")
+          with p.open("r+", encoding="utf-8") as f:
+              data = json.load(f)
+              data["processed"] = True
+              f.seek(0)
+              json.dump(data, f, indent=2)
+              f.truncate()
+          PY
+
+      - name: Commit frozen roster and freeze_time
+        if: steps.check_freeze.outputs.execute_now == 'true'
+        run: |
+          git config user.name 'github-actions'
+          git config user.email 'actions@github.com'
+          git add data/processed/daily_rosters/
+          git add data/processed/freeze_time.json
+          git diff --staged --quiet || git commit -m "chore: freeze rosters and mark freeze_time processed"
+          git push origin HEAD

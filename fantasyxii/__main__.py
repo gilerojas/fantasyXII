@@ -1,0 +1,158 @@
+"""
+FantasyXII CLI
+
+Usage:
+    python -m fantasyxii monday  [--week N] [--dry-run] [--skip-stats] [--skip-visuals] [--skip-predictions]
+    python -m fantasyxii weekly  [--week N]
+    python -m fantasyxii daily   schedule-freeze | freeze-rosters | extract-stats
+    python -m fantasyxii highlights
+    python -m fantasyxii league-docs [--out DIR]
+    python -m fantasyxii spring-training [--pitches-dir DIR] [--out DIR] [--min-pa N] [--min-bf N] [--open]
+"""
+
+import argparse
+import sys
+
+
+def _monday(args):
+    from fantasyxii.pipeline.monday import run
+    run(
+        week=args.week,
+        skip_stats=args.skip_stats,
+        skip_visuals=args.skip_visuals,
+        skip_predictions=args.skip_predictions,
+        dry_run=args.dry_run,
+    )
+
+
+def _weekly(args):
+    from fantasyxii.pipeline.weekly import main
+    main(week=args.week)
+
+
+def _daily(args):
+    from fantasyxii.pipeline.daily import schedule_freeze, freeze_rosters, extract_stats
+    dispatch = {
+        "schedule-freeze": schedule_freeze,
+        "freeze-rosters": freeze_rosters,
+        "extract-stats": extract_stats,
+    }
+    fn = dispatch.get(args.stage)
+    if fn is None:
+        print(f"Unknown daily stage: {args.stage}")
+        print(f"Choose from: {', '.join(dispatch)}")
+        sys.exit(1)
+    fn()
+
+
+def _highlights(args):
+    from fantasyxii.stats.highlights import main
+    main()
+
+
+def _league_docs(args):
+    from fantasyxii.pipeline.export_league_docs import main as export_docs
+    export_docs(out_dir=args.out)
+
+
+def _spring_training(args):
+    from pathlib import Path
+
+    from fantasyxii.viz.spring_training_report import main as st_main
+
+    st_main(
+        pitches_dir=args.pitches_dir,
+        out_dir=Path(args.out) if args.out else None,
+        min_pa=args.min_pa,
+        min_bf=args.min_bf,
+        open_browser=getattr(args, "open", False),
+        write_html=getattr(args, "html", False),
+        legacy_table_pngs=getattr(args, "legacy_pngs", False),
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="fantasyxii", description="FantasyXII CLI")
+    sub = parser.add_subparsers(dest="command")
+
+    # monday
+    p_mon = sub.add_parser("monday", help="Run the full Monday workflow")
+    p_mon.add_argument("--week", type=int)
+    p_mon.add_argument("--dry-run", action="store_true")
+    p_mon.add_argument("--skip-stats", action="store_true")
+    p_mon.add_argument("--skip-visuals", action="store_true")
+    p_mon.add_argument("--skip-predictions", action="store_true")
+    p_mon.set_defaults(func=_monday)
+
+    # weekly
+    p_wk = sub.add_parser("weekly", help="Generate weekly stats and summaries")
+    p_wk.add_argument("--week", type=int)
+    p_wk.set_defaults(func=_weekly)
+
+    # daily
+    p_dy = sub.add_parser("daily", help="Run a daily pipeline stage")
+    p_dy.add_argument("stage", choices=["schedule-freeze", "freeze-rosters", "extract-stats"])
+    p_dy.set_defaults(func=_daily)
+
+    # highlights
+    p_hl = sub.add_parser("highlights", help="Generate daily top-performer highlights")
+    p_hl.set_defaults(func=_highlights)
+
+    # league-docs
+    p_ld = sub.add_parser(
+        "league-docs",
+        help="Export teams, rosters & draft to .docs/ (requires .env)",
+    )
+    p_ld.add_argument(
+        "--out",
+        type=str,
+        default=None,
+        help="Output directory (default: project .docs/)",
+    )
+    p_ld.set_defaults(func=_league_docs)
+
+    # spring-training (Mallitalytics MLB warehouse Parquet)
+    p_st = sub.add_parser(
+        "spring-training",
+        help="Spring training summary from Mallitalytics warehouse (set MLB_WAREHOUSE_ROOT in .env)",
+    )
+    p_st.add_argument(
+        "--pitches-dir",
+        type=str,
+        default=None,
+        help="Override path to pitches_enriched/ (default: env MLB_SPRING_TRAINING_PITCHES_DIR or MLB_WAREHOUSE_ROOT)",
+    )
+    p_st.add_argument(
+        "--out",
+        type=str,
+        default=None,
+        help="Output directory for PNGs (default: outputs/spring_training/)",
+    )
+    p_st.add_argument("--min-pa", type=int, default=15, help="Min PA for batter leaderboard")
+    p_st.add_argument("--min-bf", type=int, default=20, help="Min BF for pitcher leaderboard")
+    p_st.add_argument(
+        "--open",
+        action="store_true",
+        help="Open the roster PDF (or team chart PNG) after generating",
+    )
+    p_st.add_argument(
+        "--html",
+        action="store_true",
+        help="Also write .docs/spring_training_report.html",
+    )
+    p_st.add_argument(
+        "--legacy-pngs",
+        action="store_true",
+        help="Also export league-wide PNG tables (dataframe_image)",
+    )
+    p_st.set_defaults(func=_spring_training)
+
+    args = parser.parse_args()
+    if not args.command:
+        parser.print_help()
+        sys.exit(0)
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

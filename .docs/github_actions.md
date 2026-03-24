@@ -6,8 +6,8 @@ Production automation for **schedule freeze time** and **poll + freeze rosters**
 
 | Workflow | File | Cron (UTC) | Intent |
 |----------|------|------------|--------|
-| Schedule Freeze Time | `.github/workflows/schedule-freeze-time.yml` | `0 13 * * *` | Earliest MLB first pitch today (Santo Domingo calendar day) + 1 min → `data/processed/freeze_time.json` with `processed: false`, commit + push |
-| Poll and Freeze Rosters | `.github/workflows/poll-and-freeze-rosters.yml` | `0,30 15-23 * * *` | If `processed` is false and `now >= freeze_time` (UTC), run `fantasyxii daily freeze-rosters`, optional rclone, set `processed: true`, commit rosters + `freeze_time.json` |
+| Schedule Freeze Time | `.github/workflows/schedule-freeze-time.yml` | `0 13 * * *` | Earliest MLB first pitch **today or, if today is an off-day, the next 7 calendar days** (America/Santo_Domingo) + 1 min → `data/processed/freeze_time.json` with `processed: false`, commit + push |
+| Poll and Freeze Rosters | `.github/workflows/poll-and-freeze-rosters.yml` | `0,30 15-23 * * *` | If `processed` is false, **`date` in JSON equals today (America/Santo_Domingo)**, and `now >= freeze_time` (UTC), run freeze once; then optional rclone, `processed: true`, commit. The **date gate** stops stale `freeze_time.json` from writing `rosters_YYYY-MM-DD.csv` on the wrong calendar day when the workflow runs many times per day. |
 
 Cron comments in the YAML use **America/Santo_Domingo** as the reference (UTC−4 standard time). GitHub’s `schedule` is always **UTC**; adjust crons when DST rules matter.
 
@@ -20,7 +20,7 @@ Configure these in **Settings → Secrets and variables → Actions**:
 | `ESPN_LEAGUE_ID` | Yes | Fantasy league ID (digits only) |
 | `ESPN_S2` | Yes* | Private league cookie |
 | `ESPN_SWID` | Yes* | Private league cookie |
-| `PERSONAL_PAT` | Yes | Fine-grained or classic PAT with `contents: write`, passed to `actions/checkout` so pushes bypass default token limits on protected branches |
+| `PERSONAL_PAT` | No* | Optional PAT with `contents: write`. Checkout uses `secrets.PERSONAL_PAT` when set, otherwise **`GITHUB_TOKEN`**. Omit if your default branch allows Actions to push; add if **branch protection** blocks the default token. |
 | `LEAGUE_YEAR` | No | Season year for `espn_api` (defaults to `fantasyxii.config.LEAGUE_YEAR`) |
 | `RCLONE_CONFIG_BASE64` | No | Base64-encoded `rclone.conf`; if unset, the rclone step is skipped |
 

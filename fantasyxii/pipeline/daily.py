@@ -3,7 +3,7 @@ FantasyXII – Daily Pipeline
 
 Stages:
 
-  1. schedule_freeze()  — earliest MLB first pitch today + 1 min → freeze_time.json (processed: false)
+  1. schedule_freeze()  — earliest MLB first pitch **today or next 7 calendar days** + 1 min → freeze_time.json (processed: false)
   2. freeze_rosters()   — after freeze_time, snapshot every fantasy roster to CSV; set processed (GitHub Actions + local)
   3. extract_stats()    — optional local: MLB box scores for rostered players (not run in CI; MLB project owns game data)
 
@@ -63,29 +63,68 @@ def _write_freeze_processed(processed: bool) -> None:
 # Stage 1: Schedule freeze time
 # ═══════════════════════════════════════════════════════════════════════════
 
-def schedule_freeze() -> None:
-    """Find earliest MLB first-pitch today, write freeze_time.json."""
-    today = datetime.now(LOCAL_TZ).date().isoformat()
-    url = f"https://statsapi.mlb.com/api/v1/schedule?sportId=1&date={today}"
-    data = requests.get(url).json()
+def schedule_freeze(*, lookahead_days: int = 7) -> None:
+    """
+    Find earliest MLB first pitch on **today** (local America/Santo_Domingo), or on the
+    next ``lookahead_days`` calendar days if today is an off-day. Writes ``freeze_time.json``.
 
-    if not data.get("dates"):
-        log.warning("No MLB games found for %s", today)
-        return
-
-    times = [
-        datetime.fromisoformat(g["gameDate"].replace("Z", "+00:00"))
-        for g in data["dates"][0]["games"]
-    ]
-    if not times:
-        log.warning("No game times found for %s", today)
-        return
-
-    freeze = min(times).astimezone(LOCAL_TZ) + timedelta(minutes=1)
+    Roster CSVs use ``date`` as the slate date (``rosters_{date}.csv``), aligned with MLB’s schedule date.
+    """
     FREEZE_TIME_FILE.parent.mkdir(parents=True, exist_ok=True)
-    with open(FREEZE_TIME_FILE, "w") as f:
-        json.dump({"date": today, "freeze_time": freeze.isoformat(), "processed": False}, f, indent=2)
-    log.info("Freeze time saved: %s", freeze.isoformat())
+    local_today = datetime.now(LOCAL_TZ).date()
+
+    for offset in range(lookahead_days + 1):
+        d = (local_today + timedelta(days=offset)).isoformat()
+        url = f"https://statsapi.mlb.com/api/v1/schedule?sportId=1&date={d}"
+        try:
+            data = requests.get(url, timeout=45).json()
+        except requests.RequestException as exc:
+            log.warning("Schedule request failed for %s: %s", d, exc)
+            continue
+
+        if not data.get("dates"):
+            continue
+
+        block = data["dates"][0]
+        games = block.get("games") or []
+        if not games:
+            continue
+
+        times = [
+            datetime.fromisoformat(g["gameDate"].replace("Z", "+00:00"))
+            for g in games
+        ]
+        if not times:
+            continue
+
+        schedule_date = str(block.get("date", d))
+        freeze = min(times).astimezone(LOCAL_TZ) + timedelta(minutes=1)
+
+        payload = {
+            "date": schedule_date,
+            "freeze_time": freeze.isoformat(),
+            "processed": False,
+        }
+        with open(FREEZE_TIME_FILE, "w") as f:
+            json.dump(payload, f, indent=2)
+
+        if offset == 0:
+            log.info("Freeze time saved for slate %s: %s", schedule_date, freeze.isoformat())
+        else:
+            log.info(
+                "No games on %s; next slate %s — freeze_time saved: %s",
+                local_today.isoformat(),
+                schedule_date,
+                freeze.isoformat(),
+            )
+        return
+
+    log.warning(
+        "No MLB games found from %s through %s (America/Santo_Domingo). "
+        "freeze_time.json not updated — run again when the schedule has games.",
+        local_today.isoformat(),
+        (local_today + timedelta(days=lookahead_days)).isoformat(),
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -101,7 +140,17 @@ def freeze_rosters() -> None:
         log.info("freeze_time.json already processed — skipping")
         return
 
-    date_str = fd["date"]
+    date_str = str(fd["date"]).strip()
+    today_sd = datetime.now(LOCAL_TZ).date().isoformat()
+    if date_str != today_sd:
+        log.info(
+            "Slate date %s ≠ today %s (America/Santo_Domingo) — skipping "
+            "(poll must align with freeze_time.json; run schedule-freeze for today’s slate).",
+            date_str,
+            today_sd,
+        )
+        return
+
     ft = _parse_freeze_datetime(fd["freeze_time"])
     now = datetime.now(LOCAL_TZ)
 

@@ -15,9 +15,10 @@ jobs:
   schedule:
     runs-on: ubuntu-latest
     steps:
+      # Use PERSONAL_PAT only if set (e.g. protected main); else default GITHUB_TOKEN
       - uses: actions/checkout@v4
         with:
-          token: ${{ secrets.PERSONAL_PAT }}
+          token: ${{ secrets.PERSONAL_PAT || github.token }}
 
       - uses: actions/setup-python@v5
         with:

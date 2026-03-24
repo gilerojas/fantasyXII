@@ -1,5 +1,5 @@
 # FantasyXII — parity with FantasyX `poll_and_freeze_rosters.yml`
-# When wall-clock ≥ freeze_time and not yet processed, snapshot ESPN rosters and commit.
+# When slate date == today (America/Santo_Domingo), wall-clock ≥ freeze_time, and not processed → freeze once.
 
 name: Poll and Freeze Rosters
 
@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          token: ${{ secrets.PERSONAL_PAT }}
+          token: ${{ secrets.PERSONAL_PAT || github.token }}
 
       - uses: actions/setup-python@v5
         with:
@@ -45,9 +45,11 @@ jobs:
           import os
           from datetime import datetime, timezone
           from pathlib import Path
+          from zoneinfo import ZoneInfo
 
           gh_out = os.environ.get("GITHUB_OUTPUT")
           freeze_path = Path("data/processed/freeze_time.json")
+          SD = ZoneInfo("America/Santo_Domingo")
 
           def write_output(name: str, value: str) -> None:
               if gh_out:
@@ -66,6 +68,16 @@ jobs:
 
           if data.get("processed", False):
               write_output("execute_now", "false")
+              raise SystemExit(0)
+
+          slate_date = str(data.get("date", "")).strip()
+          today_sd = datetime.now(SD).date().isoformat()
+          if slate_date != today_sd:
+              write_output("execute_now", "false")
+              print(
+                  f"Slate date {slate_date!r} ≠ today in America/Santo_Domingo ({today_sd}) — "
+                  "skip (avoids freezing wrong day when poll runs many times / stale JSON)."
+              )
               raise SystemExit(0)
 
           raw = data["freeze_time"].replace("Z", "+00:00")

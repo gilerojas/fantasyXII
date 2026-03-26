@@ -61,6 +61,9 @@ fantasyxii weekly --week 3
 fantasyxii daily schedule-freeze
 fantasyxii daily freeze-rosters
 fantasyxii daily extract-stats
+# Explicit slate (e.g. after freeze_time.json rolled to the next day):
+fantasyxii daily extract-stats --date 2026-03-25
+fantasyxii highlights --date 2026-03-25
 
 # Dry run (shows what would execute without writing data)
 fantasyxii monday --dry-run
@@ -70,9 +73,9 @@ fantasyxii highlights
 fantasyxii league-docs
 ```
 
-### GitHub Actions (roster freeze)
+### GitHub Actions (roster freeze + daily stats)
 
-Two workflows mirror **FantasyX**: they compute today’s first-pitch freeze time, then poll until that moment and **snapshot every fantasy team’s roster** into `data/processed/daily_rosters/` (committed to the repo). Set repository secrets (`ESPN_*`, `PERSONAL_PAT`, optional `LEAGUE_YEAR`, `RCLONE_CONFIG_BASE64`) and read **[`.docs/github_actions.md`](.docs/github_actions.md)** for crons, parity notes, and setup. **No** daily stats / highlights workflow here—those live in your MLB project.
+Workflows mirror **FantasyX**: schedule freeze time, poll until first pitch and **snapshot rosters** into `data/processed/daily_rosters/`, and (optional) **extract stats + highlight PNG** the next morning via `extract_and_highlight.yml` using **yesterday’s slate date** so filenames line up with roster CSVs. Set repository secrets (`ESPN_*`, `PERSONAL_PAT`, optional `LEAGUE_YEAR`, `RCLONE_CONFIG_BASE64`) and read **[`.docs/github_actions.md`](.docs/github_actions.md)** for crons and setup.
 
 ## Project Structure
 

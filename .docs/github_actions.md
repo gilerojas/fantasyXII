@@ -1,13 +1,14 @@
 # GitHub Actions — roster freeze (FantasyX parity)
 
-Production automation for **schedule freeze time** and **poll + freeze rosters**, matching the behavior refined in **FantasyX** (`FantasyX_baseb25/.github/workflows/` on your machine). Daily game stats and highlight PNGs are **not** run here; those live in the Mallitalytics MLB project.
+Production automation for **schedule freeze time**, **poll + freeze rosters**, and **extract stats + highlights** (next-morning run), matching **FantasyX** (`FantasyX_baseb25/.github/workflows/` on your machine). The extract workflow uses **yesterday’s slate date** in America/Santo_Domingo so outputs stay aligned with roster CSVs after `freeze_time.json` rolls forward.
 
 ## Workflows
 
 | Workflow | File | Cron (UTC) | Intent |
 |----------|------|------------|--------|
-| Schedule Freeze Time | `.github/workflows/schedule-freeze-time.yml` | `0 13 * * *` | Earliest **regular-season** first pitch (`gameTypes=R` on Stats API — **not** spring training) today or in the next 7 local calendar days + 1 min → `freeze_time.json`, commit + push |
-| Poll and Freeze Rosters | `.github/workflows/poll-and-freeze-rosters.yml` | `0,30 15-23 * * *` | If `processed` is false, **`date` in JSON equals today (America/Santo_Domingo)**, and `now >= freeze_time` (UTC), run freeze once; then optional rclone, `processed: true`, commit. The **date gate** stops stale `freeze_time.json` from writing `rosters_YYYY-MM-DD.csv` on the wrong calendar day when the workflow runs many times per day. |
+| Schedule Freeze Time | `.github/workflows/schedule_freeze_time.yml` | `0 13 * * *` | Earliest **regular-season** first pitch (`gameTypes=R` on Stats API — **not** spring training) today or in the next 7 local calendar days + 1 min → `freeze_time.json`, commit + push |
+| Poll and Freeze Rosters | `.github/workflows/poll_and_freeze_rosters.yml` | `0,30 15-23 * * *` | If `processed` is false, **`date` in JSON equals today (America/Santo_Domingo)**, and `now >= freeze_time` (UTC), run freeze once; then optional rclone, `processed: true`, commit. The **date gate** stops stale `freeze_time.json` from writing `rosters_YYYY-MM-DD.csv` on the wrong calendar day when the workflow runs many times per day. |
+| Extract Stats and Generate Highlights | `.github/workflows/extract_and_highlight.yml` | `0 10 * * *` | Compute **yesterday** (America/Santo_Domingo) as the stats slate; run `daily extract-stats --date` and `highlights --date`; commit `data/processed/daily_stats/`, `outputs/highlight_tables/`, optional `mlb_id_cache.json`; optional rclone to `mallitalytics:FantasyXII/...`. **Does not** read `freeze_time.json` for the slate date (that file is already “today” after the morning schedule job). |
 
 Cron comments in the YAML use **America/Santo_Domingo** as the reference (UTC−4 standard time). GitHub’s `schedule` is always **UTC**; adjust crons when DST rules matter.
 
@@ -30,6 +31,8 @@ Configure these in **Settings → Secrets and variables → Actions**:
 
 - `data/processed/freeze_time.json` — `date`, `freeze_time` (ISO with offset), `processed`
 - `data/processed/daily_rosters/YYYY-MM/rosters_YYYY-MM-DD.csv` — one row per rostered player with `team_id`, `team_name`, `team_abbrev`, `espn_id`, slots, etc.
+- `data/processed/daily_stats/YYYY-MM/batting_YYYY-MM-DD.csv`, `pitching_YYYY-MM-DD.csv` — box-score lines for rostered players (slate date in filename)
+- `outputs/highlight_tables/top_performers_YYYY-MM-DD.png` — top batters/pitchers table image for that slate
 
 ## Line-by-line parity vs FantasyX (intentional differences)
 
@@ -42,7 +45,7 @@ Configure these in **Settings → Secrets and variables → Actions**:
 | rclone remote path | `mallitalytics:FantasyX/data/processed/daily_rosters_excels/` | `mallitalytics:FantasyXII/data/processed/daily_rosters/` (change in YAML if your remote differs) |
 | Gate script output | `::set-output` (deprecated) | `GITHUB_OUTPUT` file |
 | Action versions | checkout@v3, setup-python@v4 | checkout@v4, setup-python@v5 |
-| `extract_and_highlight.yml` | Present | **Not ported** — MLB project owns daily stats / highlights |
+| `extract_and_highlight.yml` | Present | Same filename; FantasyXII adds **commit** of stats/PNGs to the repo, optional rclone skip if secret unset, and explicit `--date` = **yesterday** (Santo Domingo) instead of `jq` on `freeze_time.json` |
 
 ## Local commands
 
@@ -51,6 +54,12 @@ cd /path/to/fantasyXII/fantasyXII
 source .venv/bin/activate
 fantasyxii daily schedule-freeze
 fantasyxii daily freeze-rosters
+# Same day (uses freeze_time.json):
+fantasyxii daily extract-stats
+fantasyxii highlights
+# Or explicit slate (e.g. next-day / backfill):
+fantasyxii daily extract-stats --date 2026-03-25
+fantasyxii highlights --date 2026-03-25
 ```
 
 `freeze-rosters` requires `now >= freeze_time` and, outside GitHub Actions, within **600 minutes** after `freeze_time` (local guard). In Actions, `GITHUB_ACTIONS=true` disables only the upper bound so a late poll can still freeze.

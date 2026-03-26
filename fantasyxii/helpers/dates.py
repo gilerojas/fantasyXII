@@ -1,8 +1,12 @@
 import json
 import re
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from fantasyxii.config import WEEKLY_STATS_DIR, FREEZE_TIME_FILE
+
+_SD_TZ = ZoneInfo("America/Santo_Domingo")
 
 
 def infer_next_week(stats_dir: str | Path | None = None) -> int:
@@ -30,3 +34,13 @@ def load_freeze_date() -> str:
     """Load the freeze date (YYYY-MM-DD) from freeze_time.json."""
     with open(FREEZE_TIME_FILE) as f:
         return json.load(f)["date"]
+
+
+def yesterday_slate_date() -> str:
+    """
+    Previous calendar day in America/Santo_Domingo (YYYY-MM-DD).
+
+    Used when extract + highlights run the morning *after* the slate: ``freeze_time.json``
+    may already describe today's slate, but stats and PNGs must target yesterday's rosters.
+    """
+    return (datetime.now(_SD_TZ).date() - timedelta(days=1)).isoformat()

@@ -5,11 +5,11 @@ Stages:
 
   1. schedule_freeze()  — earliest **regular-season** first pitch (skips ST) today or next 7 days + 1 min → freeze_time.json
   2. freeze_rosters()   — after freeze_time, snapshot every fantasy roster to CSV; set processed (GitHub Actions + local)
-  3. extract_stats()    — optional local: MLB box scores for rostered players (not run in CI; MLB project owns game data)
+  3. extract_stats()    — MLB box scores for rostered players on a slate date (CI: pass yesterday; local: default freeze_time.json)
 
-GitHub Actions runs (1) and (2) only — see .docs/github_actions.md.
+GitHub Actions runs (1), (2), and (3) via separate workflows — see .docs/github_actions.md.
 
-CLI: python -m fantasyxii daily schedule-freeze | freeze-rosters | extract-stats
+CLI: python -m fantasyxii daily schedule-freeze | freeze-rosters | extract-stats [--date YYYY-MM-DD]
 """
 
 from __future__ import annotations
@@ -217,11 +217,11 @@ def _ip_to_float(ip_str: str) -> float:
         return 0.0
 
 
-def extract_stats() -> None:
-    """Pull MLB box scores for every rostered player on the freeze date."""
+def extract_stats(*, stats_date: str | None = None) -> None:
+    """Pull MLB box scores for every rostered player on the slate date (default: freeze_time.json)."""
     from fantasyxii.helpers.dates import load_freeze_date
 
-    date = load_freeze_date()
+    date = stats_date if stats_date is not None else load_freeze_date()
     month = date[:7]
     log.info("Extracting stats for %s", date)
 

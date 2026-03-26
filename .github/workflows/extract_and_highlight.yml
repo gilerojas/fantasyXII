@@ -1,0 +1,114 @@
+# FantasyXII — parity with FantasyX `extract_and_highlight.yml`
+# Same 3-step story: (1) schedule freeze (2) poll/freeze rosters (3) this file — extract stats + highlight PNG.
+# Improvement vs FantasyX jq on freeze_time.json: slate date = yesterday (America/Santo_Domingo) so outputs
+# match rosters_* after schedule_freeze_time.yml has advanced freeze_time.json to today.
+
+name: Extract Stats and Generate Highlights
+
+permissions:
+  contents: write
+
+on:
+  schedule:
+    - cron: "0 10 * * *" # 6:00 AM America/Santo_Domingo (UTC−4); same as FantasyX
+  workflow_dispatch:
+
+jobs:
+  extract_and_highlight:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.PERSONAL_PAT || github.token }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install project
+        run: |
+          python -m venv .venv
+          source .venv/bin/activate
+          pip install -U pip
+          pip install -e .
+
+      - name: Load .env
+        run: |
+          echo "ESPN_LEAGUE_ID=${{ secrets.ESPN_LEAGUE_ID }}" >> .env
+          echo "ESPN_S2=${{ secrets.ESPN_S2 }}" >> .env
+          echo "ESPN_SWID=${{ secrets.ESPN_SWID }}" >> .env
+          if [ -n "${{ secrets.LEAGUE_YEAR }}" ]; then echo "LEAGUE_YEAR=${{ secrets.LEAGUE_YEAR }}" >> .env; fi
+
+      - name: Resolve stats slate date (yesterday, America/Santo_Domingo)
+        id: slate
+        run: |
+          source .venv/bin/activate
+          python3 <<'PY'
+          import os
+          from fantasyxii.helpers.dates import yesterday_slate_date
+
+          d = yesterday_slate_date()
+          gh = os.environ.get("GITHUB_OUTPUT")
+          if gh:
+              with open(gh, "a", encoding="utf-8") as fh:
+                  fh.write(f"date={d}\n")
+          print(f"stats_slate_date={d}")
+          PY
+
+      - name: Extract daily stats
+        run: |
+          source .venv/bin/activate
+          python -m fantasyxii daily extract-stats --date "${{ steps.slate.outputs.date }}"
+
+      - name: Generate highlights
+        run: |
+          source .venv/bin/activate
+          python -m fantasyxii highlights --date "${{ steps.slate.outputs.date }}"
+
+      - name: Commit stats and highlights
+        run: |
+          D="${{ steps.slate.outputs.date }}"
+          M="${D:0:7}"
+          git config user.name 'github-actions'
+          git config user.email 'actions@github.com'
+          git add "data/processed/daily_stats/$M/batting_${D}.csv" "data/processed/daily_stats/$M/pitching_${D}.csv" || true
+          git add "outputs/highlight_tables/top_performers_${D}.png" || true
+          if [ -f data/processed/mlb_id_cache.json ]; then git add data/processed/mlb_id_cache.json; fi
+          git diff --staged --quiet || git commit -m "chore: daily stats and highlights for ${D}"
+          git push origin HEAD
+
+      - name: Install rclone
+        env:
+          RCLONE_B64: ${{ secrets.RCLONE_CONFIG_BASE64 }}
+        run: |
+          if [ -z "$RCLONE_B64" ]; then
+            echo "Skipping rclone (secret RCLONE_CONFIG_BASE64 not set)"
+            exit 0
+          fi
+          curl -sSf https://rclone.org/install.sh | sudo bash
+
+      - name: Decode rclone config
+        env:
+          RCLONE_B64: ${{ secrets.RCLONE_CONFIG_BASE64 }}
+        run: |
+          if [ -z "$RCLONE_B64" ]; then
+            exit 0
+          fi
+          mkdir -p ~/.config/rclone
+          echo "$RCLONE_B64" | base64 --decode > ~/.config/rclone/rclone.conf
+
+      - name: Upload stats and highlights to Google Drive
+        env:
+          RCLONE_B64: ${{ secrets.RCLONE_CONFIG_BASE64 }}
+          STATS_DATE: ${{ steps.slate.outputs.date }}
+        run: |
+          if [ -z "$RCLONE_B64" ]; then
+            echo "Skipping rclone upload"
+            exit 0
+          fi
+          D="$STATS_DATE"
+          M="${D:0:7}"
+          echo "Uploading daily stats for $D..."
+          rclone copy "data/processed/daily_stats/$M/" "mallitalytics:FantasyXII/data/processed/daily_stats/$M/" --include "*${D}*.csv" --quiet
+          echo "Uploading highlights for $D..."
+          rclone copy outputs/highlight_tables "mallitalytics:FantasyXII/outputs/highlight_tables" --include "*${D}*.png" --quiet

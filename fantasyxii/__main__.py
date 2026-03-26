@@ -4,8 +4,8 @@ FantasyXII CLI
 Usage:
     python -m fantasyxii monday  [--week N] [--dry-run] [--skip-stats] [--skip-visuals] [--skip-predictions]
     python -m fantasyxii weekly  [--week N]
-    python -m fantasyxii daily   schedule-freeze | freeze-rosters | extract-stats
-    python -m fantasyxii highlights
+    python -m fantasyxii daily   schedule-freeze | freeze-rosters | extract-stats [--date YYYY-MM-DD]
+    python -m fantasyxii highlights [--date YYYY-MM-DD]
     python -m fantasyxii league-docs [--out DIR]
     python -m fantasyxii spring-training [--pitches-dir DIR] [--out DIR] [--min-pa N] [--min-bf N] [--open]
 """
@@ -32,22 +32,27 @@ def _weekly(args):
 
 def _daily(args):
     from fantasyxii.pipeline.daily import schedule_freeze, freeze_rosters, extract_stats
+    if getattr(args, "date", None) and args.stage != "extract-stats":
+        print("--date only applies to extract-stats", file=sys.stderr)
+        sys.exit(1)
+    if args.stage == "extract-stats":
+        extract_stats(stats_date=args.date)
+        return
     dispatch = {
         "schedule-freeze": schedule_freeze,
         "freeze-rosters": freeze_rosters,
-        "extract-stats": extract_stats,
     }
     fn = dispatch.get(args.stage)
     if fn is None:
         print(f"Unknown daily stage: {args.stage}")
-        print(f"Choose from: {', '.join(dispatch)}")
+        print(f"Choose from: schedule-freeze, freeze-rosters, extract-stats")
         sys.exit(1)
     fn()
 
 
 def _highlights(args):
     from fantasyxii.stats.highlights import main
-    main()
+    main(stats_date=args.date)
 
 
 def _league_docs(args):
@@ -92,10 +97,24 @@ def main():
     # daily
     p_dy = sub.add_parser("daily", help="Run a daily pipeline stage")
     p_dy.add_argument("stage", choices=["schedule-freeze", "freeze-rosters", "extract-stats"])
+    p_dy.add_argument(
+        "--date",
+        type=str,
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="Slate date for extract-stats only (default: freeze_time.json date)",
+    )
     p_dy.set_defaults(func=_daily)
 
     # highlights
     p_hl = sub.add_parser("highlights", help="Generate daily top-performer highlights")
+    p_hl.add_argument(
+        "--date",
+        type=str,
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="Slate date (default: freeze_time.json date)",
+    )
     p_hl.set_defaults(func=_highlights)
 
     # league-docs

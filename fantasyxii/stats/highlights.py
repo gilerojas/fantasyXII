@@ -72,8 +72,8 @@ def _fmt_ip(ip: float) -> str:
     return f"{outs // 3}.{outs % 3}"
 
 
-def main() -> None:
-    date = load_freeze_date()
+def main(*, stats_date: str | None = None) -> None:
+    date = stats_date if stats_date is not None else load_freeze_date()
     month = date[:7]
     log.info("Generating highlights for %s", date)
 

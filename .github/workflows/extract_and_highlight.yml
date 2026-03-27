@@ -71,9 +71,14 @@ jobs:
           M="${D:0:7}"
           git config user.name 'github-actions'
           git config user.email 'actions@github.com'
-          git add "data/processed/daily_stats/$M/batting_${D}.csv" "data/processed/daily_stats/$M/pitching_${D}.csv" || true
-          git add "outputs/highlight_tables/top_performers_${D}.png" || true
-          if [ -f data/processed/mlb_id_cache.json ]; then git add data/processed/mlb_id_cache.json; fi
+          # Paths match .gitignore (daily_stats/, outputs/, *.png, mlb_id_cache.json) — -f stages them anyway for CI parity.
+          for f in \
+            "data/processed/daily_stats/$M/batting_${D}.csv" \
+            "data/processed/daily_stats/$M/pitching_${D}.csv" \
+            "outputs/highlight_tables/top_performers_${D}.png" \
+            "data/processed/mlb_id_cache.json"; do
+            [ -f "$f" ] && git add -f "$f"
+          done
           git diff --staged --quiet || git commit -m "chore: daily stats and highlights for ${D}"
           git push origin HEAD
 
@@ -108,7 +113,21 @@ jobs:
           fi
           D="$STATS_DATE"
           M="${D:0:7}"
-          echo "Uploading daily stats for $D..."
-          rclone copy "data/processed/daily_stats/$M/" "mallitalytics:FantasyXII/data/processed/daily_stats/$M/" --include "*${D}*.csv" --quiet
-          echo "Uploading highlights for $D..."
-          rclone copy outputs/highlight_tables "mallitalytics:FantasyXII/outputs/highlight_tables" --include "*${D}*.png" --quiet
+          STATS_DIR="data/processed/daily_stats/$M"
+          BAT="$STATS_DIR/batting_${D}.csv"
+          PIT="$STATS_DIR/pitching_${D}.csv"
+          PNG="outputs/highlight_tables/top_performers_${D}.png"
+
+          if [ ! -f "$BAT" ] || [ ! -f "$PIT" ]; then
+            echo "No batting/pitching CSVs for $D (extract likely skipped — missing roster or no games). Skipping stats rclone."
+          else
+            echo "Uploading daily stats for $D..."
+            rclone copy "$STATS_DIR/" "mallitalytics:FantasyXII/data/processed/daily_stats/$M/" --include "*${D}*.csv" --quiet
+          fi
+
+          if [ ! -f "$PNG" ]; then
+            echo "No highlight PNG for $D. Skipping highlights rclone."
+          else
+            echo "Uploading highlights for $D..."
+            rclone copy outputs/highlight_tables "mallitalytics:FantasyXII/outputs/highlight_tables" --include "*${D}*.png" --quiet
+          fi

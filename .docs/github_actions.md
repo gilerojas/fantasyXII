@@ -1,5 +1,7 @@
 # GitHub Actions — roster freeze (FantasyX parity)
 
+**See also:** **[`github_workflows.md`](github_workflows.md)** (how the three workflows connect over a day) and **[`fantasyx_to_fantasyxii.md`](fantasyx_to_fantasyxii.md)** (porting and standardization).
+
 Production automation for **schedule freeze time**, **poll + freeze rosters**, and **extract stats + highlights** (next-morning run), matching **FantasyX** (`FantasyX_baseb25/.github/workflows/` on your machine). The extract workflow uses **yesterday’s slate date** in America/Santo_Domingo so outputs stay aligned with roster CSVs after `freeze_time.json` rolls forward.
 
 ## Workflows
@@ -76,6 +78,8 @@ fantasyxii highlights
 # Or explicit slate (e.g. next-day / backfill):
 fantasyxii daily extract-stats --date 2026-03-25
 fantasyxii highlights --date 2026-03-25
+# Backfill with a different roster file + local MLB warehouse feeds (no Stats API):
+fantasyxii daily extract-stats --date 2026-03-25 --roster-date 2026-03-26 --warehouse-dir /path/to/regular_season/raw
 ```
 
 `freeze-rosters` requires `now >= freeze_time` and, outside GitHub Actions, within **600 minutes** after `freeze_time` (local guard). In Actions, `GITHUB_ACTIONS=true` disables only the upper bound so a late poll can still freeze.

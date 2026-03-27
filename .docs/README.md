@@ -18,6 +18,8 @@ Files:
 | `league_snapshot.json` | Same data, machine-readable |
 | `spring_training_summary.md` | ST report (Markdown) — run `fantasyxii spring-training` |
 | `spring_training_report.html` | ST report (shareable, Mallitalytics-styled) — optional `mallitalytics_logo.png` here |
-| `github_actions.md` | Roster-freeze CI: secrets, crons, FantasyX parity |
+| `github_workflows.md` | **GitHub Actions overview:** three workflows, flow diagram, timeline, backfill flags |
+| `github_actions.md` | **CI reference:** secrets, crons, outputs, FantasyX parity table, local Git tips |
+| `fantasyx_to_fantasyxii.md` | **FantasyX → FantasyXII:** what stayed the same, what changed, checklist for the next league |
 
 **Viewing `spring_training_report.html`:** In Cursor/VS Code the file opens as **source code**. To see the **formatted report**, either run `fantasyxii spring-training --open`, or right‑click the file in Finder → **Open With** → Chrome/Safari, or drag the file into a browser window.

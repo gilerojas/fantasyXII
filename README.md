@@ -75,7 +75,7 @@ fantasyxii league-docs
 
 ### GitHub Actions (roster freeze + daily stats)
 
-Workflows mirror **FantasyX**: schedule freeze time, poll until first pitch and **snapshot rosters** into `data/processed/daily_rosters/`, and (optional) **extract stats + highlight PNG** the next morning via `extract_and_highlight.yml` using **yesterday’s slate date** so filenames line up with roster CSVs. Set repository secrets (`ESPN_*`, `PERSONAL_PAT`, optional `LEAGUE_YEAR`, `RCLONE_CONFIG_BASE64`) and read **[`.docs/github_actions.md`](.docs/github_actions.md)** for crons and setup.
+Workflows mirror **FantasyX**: schedule freeze time, poll until first pitch and **snapshot rosters** into `data/processed/daily_rosters/`, and (optional) **extract stats + highlight PNG** the next morning via `extract_and_highlight.yml` using **yesterday’s slate date** so filenames line up with roster CSVs. Set repository secrets (`ESPN_*`, `PERSONAL_PAT`, optional `LEAGUE_YEAR`, `RCLONE_CONFIG_BASE64`). Read **[`.docs/github_workflows.md`](.docs/github_workflows.md)** for how the three workflows connect, **[`.docs/github_actions.md`](.docs/github_actions.md)** for secrets and crons, and **[`.docs/fantasyx_to_fantasyxii.md`](.docs/fantasyx_to_fantasyxii.md)** if you are porting from FantasyX or cloning the pattern for another league.
 
 ## Project Structure
 

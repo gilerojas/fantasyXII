@@ -26,13 +26,17 @@ log = setup_logging("highlights")
 
 
 def _merge_ownership(df: pd.DataFrame, rosters: pd.DataFrame, id_map: dict) -> pd.DataFrame:
+    df = df.copy()
+    df["mlb_id"] = df["mlb_id"].astype(str)
+    # extract_stats already joins fantasy team onto batting/pitching CSVs
+    if "fantasy_team_abbrev" in df.columns:
+        df["team_abbrev"] = df["fantasy_team_abbrev"]
+        return df
     rosters = rosters.copy()
     rosters["cache_key"] = rosters["player_name"] + "|" + rosters["pro_team"]
     rosters["mlb_id"] = rosters["cache_key"].map(id_map)
     rosters.dropna(subset=["mlb_id"], inplace=True)
     rosters["mlb_id"] = rosters["mlb_id"].astype(int).astype(str)
-    df = df.copy()
-    df["mlb_id"] = df["mlb_id"].astype(str)
     return df.merge(rosters[["mlb_id", "team_abbrev"]], on="mlb_id", how="left")
 
 

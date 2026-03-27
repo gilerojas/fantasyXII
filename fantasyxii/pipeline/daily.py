@@ -200,7 +200,10 @@ def freeze_rosters() -> None:
             })
 
     csv.parent.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(rows).to_csv(csv, index=False)
+    rdf = pd.DataFrame(rows)
+    if "espn_id" in rdf.columns and not rdf.empty:
+        rdf["espn_id"] = pd.to_numeric(rdf["espn_id"], errors="coerce").astype("Int64")
+    rdf.to_csv(csv, index=False)
     _write_freeze_processed(True)
     log.info("Frozen %d players for %s -> %s", len(rows), date_str, csv)
 
@@ -258,6 +261,22 @@ def extract_stats(*, stats_date: str | None = None) -> None:
     rosters["mlb_id"] = rosters["mlb_id"].astype(int).astype(str)
     ids = set(rosters["mlb_id"])
     log.info("Tracking %d rostered players", len(ids))
+
+    if "espn_id" not in rosters.columns:
+        rosters["espn_id"] = pd.NA
+    else:
+        rosters["espn_id"] = pd.to_numeric(rosters["espn_id"], errors="coerce").astype("Int64")
+    fantasy_join = (
+        rosters[["mlb_id", "team_id", "team_name", "team_abbrev", "espn_id"]]
+        .drop_duplicates(subset=["mlb_id"], keep="first")
+        .rename(
+            columns={
+                "team_id": "fantasy_team_id",
+                "team_name": "fantasy_team_name",
+                "team_abbrev": "fantasy_team_abbrev",
+            }
+        )
+    )
 
     schedule = statsapi.schedule(start_date=date, end_date=date)
     bat_rows: list[dict] = []
@@ -324,6 +343,75 @@ def extract_stats(*, stats_date: str | None = None) -> None:
 
     out = DAILY_STATS_DIR / month
     out.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(bat_rows).to_csv(out / f"batting_{date}.csv", index=False)
-    pd.DataFrame(pit_rows).to_csv(out / f"pitching_{date}.csv", index=False)
+
+    def _attach_fantasy(rows_list: list[dict]) -> pd.DataFrame:
+        frame = pd.DataFrame(rows_list)
+        if frame.empty:
+            return frame
+        frame["mlb_id"] = frame["mlb_id"].astype(str)
+        return frame.merge(fantasy_join, on="mlb_id", how="left")
+
+    bat_df = _attach_fantasy(bat_rows)
+    pit_df = _attach_fantasy(pit_rows)
+
+    bat_cols = [
+        "date",
+        "mlb_id",
+        "espn_id",
+        "player_name",
+        "fantasy_team_id",
+        "fantasy_team_name",
+        "fantasy_team_abbrev",
+        "team",
+        "AB",
+        "BB",
+        "K",
+        "2B",
+        "3B",
+        "1B",
+        "H",
+        "R",
+        "HR",
+        "TB",
+        "RBI",
+        "SB",
+        "OBP",
+        "SLG",
+        "OPS",
+    ]
+    pit_cols = [
+        "date",
+        "mlb_id",
+        "espn_id",
+        "player_name",
+        "fantasy_team_id",
+        "fantasy_team_name",
+        "fantasy_team_abbrev",
+        "team",
+        "K",
+        "QS",
+        "W",
+        "ERA",
+        "WHIP",
+        "K/9",
+        "SVHD",
+        "IP",
+        "BB",
+        "ER",
+        "H",
+        "HR",
+        "Pitches",
+        "Strikes",
+    ]
+    if bat_df.empty:
+        bat_df = pd.DataFrame(columns=bat_cols)
+    else:
+        bat_df = bat_df.reindex(columns=bat_cols)
+    if pit_df.empty:
+        pit_df = pd.DataFrame(columns=pit_cols)
+    else:
+        pit_df = pit_df.reindex(columns=pit_cols)
+
+    bat_df.to_csv(out / f"batting_{date}.csv", index=False)
+    pit_df.to_csv(out / f"pitching_{date}.csv", index=False)
     log.info("Saved %d batters, %d pitchers for %s", len(bat_rows), len(pit_rows), date)

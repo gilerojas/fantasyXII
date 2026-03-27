@@ -6,14 +6,16 @@ Stages:
   1. schedule_freeze()  — earliest **regular-season** first pitch (skips ST) today or next 7 days + 1 min → freeze_time.json
   2. freeze_rosters()   — after freeze_time, snapshot every fantasy roster to CSV; set processed (GitHub Actions + local)
   3. extract_stats()    — MLB box scores for rostered players on a slate date (CI: pass yesterday; local: default freeze_time.json)
+     Backfill options:  --roster-date (use a different day's roster) and --warehouse-dir (read local json.gz feeds)
 
 GitHub Actions runs (1), (2), and (3) via separate workflows — see .docs/github_actions.md.
 
-CLI: python -m fantasyxii daily schedule-freeze | freeze-rosters | extract-stats [--date YYYY-MM-DD]
+CLI: python -m fantasyxii daily schedule-freeze | freeze-rosters | extract-stats [--date YYYY-MM-DD] [--roster-date YYYY-MM-DD] [--warehouse-dir PATH]
 """
 
 from __future__ import annotations
 
+import gzip
 import json
 import logging
 import os
@@ -220,15 +222,130 @@ def _ip_to_float(ip_str: str) -> float:
         return 0.0
 
 
-def extract_stats(*, stats_date: str | None = None) -> None:
-    """Pull MLB box scores for every rostered player on the slate date (default: freeze_time.json)."""
+def _extract_from_warehouse(
+    warehouse_dir: Path,
+    date: str,
+    ids: set,
+) -> tuple[list[dict], list[dict]]:
+    """
+    Parse local MLB live-feed JSON.gz files for ``date`` from ``warehouse_dir``.
+
+    Files are named ``game_<gamePk>_<YYYYMMDD>_feed_live.json.gz``.
+    Returns ``(bat_rows, pit_rows)`` with the same dict keys produced by the
+    ``statsapi`` loop so the rest of ``extract_stats`` is unchanged.
+    """
+    date_tag = date.replace("-", "")
+    feed_files = sorted(warehouse_dir.glob(f"game_*_{date_tag}_feed_live.json.gz"))
+    if not feed_files:
+        log.warning("No warehouse feed files found for %s in %s", date, warehouse_dir)
+        return [], []
+
+    log.info("Found %d warehouse feed(s) for %s", len(feed_files), date)
+    bat_rows: list[dict] = []
+    pit_rows: list[dict] = []
+
+    for feed_path in feed_files:
+        with gzip.open(feed_path) as fh:
+            data = json.load(fh)
+
+        teams_meta = data.get("gameData", {}).get("teams", {})
+        boxscore = data.get("liveData", {}).get("boxscore", {})
+        decisions = data.get("liveData", {}).get("decisions", {})
+        winner_id = str(decisions.get("winner", {}).get("id", ""))
+        loser_id = str(decisions.get("loser", {}).get("id", ""))  # noqa: F841 (unused but kept for clarity)
+
+        for side in ("home", "away"):
+            team_name = teams_meta.get(side, {}).get("teamName", "")
+            players = boxscore.get("teams", {}).get(side, {}).get("players", {})
+
+            for _key, player in players.items():
+                pid = str(player.get("person", {}).get("id", ""))
+                if pid not in ids:
+                    continue
+                name = player.get("person", {}).get("fullName", "")
+                st = player.get("stats", {})
+
+                b = st.get("batting", {})
+                if b and b.get("atBats") is not None:
+                    h = int(b.get("hits", 0))
+                    d_ = int(b.get("doubles", 0))
+                    t_ = int(b.get("triples", 0))
+                    hr = int(b.get("homeRuns", 0))
+                    s_ = h - d_ - t_ - hr
+                    tb = s_ + 2 * d_ + 3 * t_ + 4 * hr
+                    ab = int(b.get("atBats", 0))
+                    bb = int(b.get("baseOnBalls", 0))
+                    obp = (h + bb) / (ab + bb) if (ab + bb) else 0
+                    slg = tb / ab if ab else 0
+                    bat_rows.append({
+                        "date": date, "mlb_id": pid, "player_name": name, "team": team_name,
+                        "AB": ab, "BB": bb, "K": int(b.get("strikeOuts", 0)),
+                        "2B": d_, "3B": t_, "1B": s_, "H": h,
+                        "R": int(b.get("runs", 0)), "HR": hr, "TB": tb,
+                        "RBI": int(b.get("rbi", 0)), "SB": int(b.get("stolenBases", 0)),
+                        "OBP": round(obp, 3), "SLG": round(slg, 3), "OPS": round(obp + slg, 3),
+                    })
+
+                p = st.get("pitching", {})
+                if p and p.get("inningsPitched") not in (None, "0.0", "0"):
+                    ip_s = str(p.get("inningsPitched", "0.0"))
+                    ip = _ip_to_float(ip_s)
+                    er = int(p.get("earnedRuns", 0))
+                    pb = int(p.get("baseOnBalls", 0))
+                    ph = int(p.get("hits", 0))
+                    pk = int(p.get("strikeOuts", 0))
+                    # Raw feed: wins/saves/holds are direct integer flags per game
+                    w = 1 if (int(p.get("wins", 0)) > 0 or pid == winner_id) else 0
+                    sv = int(p.get("saves", 0))
+                    hd = int(p.get("holds", 0))
+                    pit_rows.append({
+                        "date": date, "mlb_id": pid, "player_name": name, "team": team_name,
+                        "K": pk, "QS": 1 if ip >= 6 and er <= 3 else 0,
+                        "W": w,
+                        "ERA": round((er * 9 / ip) if ip else 0, 2),
+                        "WHIP": round(((pb + ph) / ip) if ip else 0, 2),
+                        "K/9": round((pk * 9 / ip) if ip else 0, 2),
+                        "SVHD": sv + hd,
+                        "IP": ip_s, "BB": pb, "ER": er, "H": ph,
+                        "HR": int(p.get("homeRuns", 0)),
+                        "Pitches": int(p.get("numberOfPitches", 0)),
+                        "Strikes": int(p.get("strikes", 0)),
+                    })
+
+    log.info(
+        "Warehouse: parsed %d batter lines, %d pitcher lines for %s",
+        len(bat_rows), len(pit_rows), date,
+    )
+    return bat_rows, pit_rows
+
+
+def extract_stats(
+    *,
+    stats_date: str | None = None,
+    roster_date: str | None = None,
+    warehouse_dir: str | Path | None = None,
+) -> None:
+    """
+    Pull MLB box scores for every rostered player on the slate date.
+
+    Args:
+        stats_date:    Slate date for box scores (default: freeze_time.json date).
+        roster_date:   Date of the roster CSV to use for fantasy ownership
+                       (default: same as stats_date).  Useful for backfills when
+                       no roster was captured on stats_date itself.
+        warehouse_dir: Directory containing ``game_*_YYYYMMDD_feed_live.json.gz``
+                       files.  When set, local feeds are parsed instead of calling
+                       the Stats API — handy offline or for backfills.
+    """
     from fantasyxii.helpers.dates import load_freeze_date
 
     date = stats_date if stats_date is not None else load_freeze_date()
+    r_date = roster_date if roster_date is not None else date
     month = date[:7]
-    log.info("Extracting stats for %s", date)
+    r_month = r_date[:7]
+    log.info("Extracting stats for %s (roster: %s)", date, r_date)
 
-    roster_csv = DAILY_ROSTERS_DIR / month / f"rosters_{date}.csv"
+    roster_csv = DAILY_ROSTERS_DIR / r_month / f"rosters_{r_date}.csv"
     if not roster_csv.exists():
         log.warning("Roster not found: %s", roster_csv)
         return
@@ -278,68 +395,71 @@ def extract_stats(*, stats_date: str | None = None) -> None:
         )
     )
 
-    schedule = statsapi.schedule(start_date=date, end_date=date)
-    bat_rows: list[dict] = []
-    pit_rows: list[dict] = []
+    if warehouse_dir is not None:
+        bat_rows, pit_rows = _extract_from_warehouse(Path(warehouse_dir), date, ids)
+    else:
+        schedule = statsapi.schedule(start_date=date, end_date=date)
+        bat_rows: list[dict] = []
+        pit_rows: list[dict] = []
 
-    for game in schedule:
-        if game["game_date"] != date:
-            continue
-        box = statsapi.boxscore_data(game["game_id"])
+        for game in schedule:
+            if game["game_date"] != date:
+                continue
+            box = statsapi.boxscore_data(game["game_id"])
 
-        for side in ("home", "away"):
-            team_name = box.get("teamInfo", {}).get(side, {}).get("teamName", "")
-            for _pid, pd_ in box.get(side, {}).get("players", {}).items():
-                pid = str(pd_["person"]["id"])
-                if pid not in ids:
-                    continue
-                name = pd_["person"].get("fullName", "")
-                st = pd_.get("stats", {})
+            for side in ("home", "away"):
+                team_name = box.get("teamInfo", {}).get(side, {}).get("teamName", "")
+                for _pid, pd_ in box.get(side, {}).get("players", {}).items():
+                    pid = str(pd_["person"]["id"])
+                    if pid not in ids:
+                        continue
+                    name = pd_["person"].get("fullName", "")
+                    st = pd_.get("stats", {})
 
-                b = st.get("batting", {})
-                if b:
-                    h = int(b.get("hits", 0))
-                    d_ = int(b.get("doubles", 0))
-                    t_ = int(b.get("triples", 0))
-                    hr = int(b.get("homeRuns", 0))
-                    s_ = h - d_ - t_ - hr
-                    tb = s_ + 2 * d_ + 3 * t_ + 4 * hr
-                    ab = int(b.get("atBats", 0))
-                    bb = int(b.get("baseOnBalls", 0))
-                    obp = (h + bb) / (ab + bb) if (ab + bb) else 0
-                    slg = tb / ab if ab else 0
-                    bat_rows.append({
-                        "date": date, "mlb_id": pid, "player_name": name, "team": team_name,
-                        "AB": ab, "BB": bb, "K": int(b.get("strikeOuts", 0)),
-                        "2B": d_, "3B": t_, "1B": s_, "H": h,
-                        "R": int(b.get("runs", 0)), "HR": hr, "TB": tb,
-                        "RBI": int(b.get("rbi", 0)), "SB": int(b.get("stolenBases", 0)),
-                        "OBP": round(obp, 3), "SLG": round(slg, 3), "OPS": round(obp + slg, 3),
-                    })
+                    b = st.get("batting", {})
+                    if b:
+                        h = int(b.get("hits", 0))
+                        d_ = int(b.get("doubles", 0))
+                        t_ = int(b.get("triples", 0))
+                        hr = int(b.get("homeRuns", 0))
+                        s_ = h - d_ - t_ - hr
+                        tb = s_ + 2 * d_ + 3 * t_ + 4 * hr
+                        ab = int(b.get("atBats", 0))
+                        bb = int(b.get("baseOnBalls", 0))
+                        obp = (h + bb) / (ab + bb) if (ab + bb) else 0
+                        slg = tb / ab if ab else 0
+                        bat_rows.append({
+                            "date": date, "mlb_id": pid, "player_name": name, "team": team_name,
+                            "AB": ab, "BB": bb, "K": int(b.get("strikeOuts", 0)),
+                            "2B": d_, "3B": t_, "1B": s_, "H": h,
+                            "R": int(b.get("runs", 0)), "HR": hr, "TB": tb,
+                            "RBI": int(b.get("rbi", 0)), "SB": int(b.get("stolenBases", 0)),
+                            "OBP": round(obp, 3), "SLG": round(slg, 3), "OPS": round(obp + slg, 3),
+                        })
 
-                p = st.get("pitching", {})
-                if p:
-                    ip_s = p.get("inningsPitched", "0.0")
-                    ip = _ip_to_float(ip_s)
-                    er = int(p.get("earnedRuns", 0))
-                    pb = int(p.get("baseOnBalls", 0))
-                    ph = int(p.get("hits", 0))
-                    pk = int(p.get("strikeOuts", 0))
-                    note = p.get("note", "")
-                    sv = 1 if note.startswith("(S") else 0
-                    pit_rows.append({
-                        "date": date, "mlb_id": pid, "player_name": name, "team": team_name,
-                        "K": pk, "QS": 1 if ip >= 6 and er <= 3 else 0,
-                        "W": 1 if "(W" in note else 0,
-                        "ERA": round((er * 9 / ip) if ip else 0, 2),
-                        "WHIP": round(((pb + ph) / ip) if ip else 0, 2),
-                        "K/9": round((pk * 9 / ip) if ip else 0, 2),
-                        "SVHD": sv + int(p.get("holds", 0)),
-                        "IP": ip_s, "BB": pb, "ER": er, "H": ph,
-                        "HR": int(p.get("homeRuns", 0)),
-                        "Pitches": int(p.get("numberOfPitches", 0)),
-                        "Strikes": int(p.get("strikes", 0)),
-                    })
+                    p = st.get("pitching", {})
+                    if p:
+                        ip_s = p.get("inningsPitched", "0.0")
+                        ip = _ip_to_float(ip_s)
+                        er = int(p.get("earnedRuns", 0))
+                        pb = int(p.get("baseOnBalls", 0))
+                        ph = int(p.get("hits", 0))
+                        pk = int(p.get("strikeOuts", 0))
+                        note = p.get("note", "")
+                        sv = 1 if note.startswith("(S") else 0
+                        pit_rows.append({
+                            "date": date, "mlb_id": pid, "player_name": name, "team": team_name,
+                            "K": pk, "QS": 1 if ip >= 6 and er <= 3 else 0,
+                            "W": 1 if "(W" in note else 0,
+                            "ERA": round((er * 9 / ip) if ip else 0, 2),
+                            "WHIP": round(((pb + ph) / ip) if ip else 0, 2),
+                            "K/9": round((pk * 9 / ip) if ip else 0, 2),
+                            "SVHD": sv + int(p.get("holds", 0)),
+                            "IP": ip_s, "BB": pb, "ER": er, "H": ph,
+                            "HR": int(p.get("homeRuns", 0)),
+                            "Pitches": int(p.get("numberOfPitches", 0)),
+                            "Strikes": int(p.get("strikes", 0)),
+                        })
 
     out = DAILY_STATS_DIR / month
     out.mkdir(parents=True, exist_ok=True)

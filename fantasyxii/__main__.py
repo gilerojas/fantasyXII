@@ -4,7 +4,7 @@ FantasyXII CLI
 Usage:
     python -m fantasyxii monday  [--week N] [--dry-run] [--skip-stats] [--skip-visuals] [--skip-predictions]
     python -m fantasyxii weekly  [--week N]
-    python -m fantasyxii daily   schedule-freeze | freeze-rosters | extract-stats [--date YYYY-MM-DD]
+    python -m fantasyxii daily   schedule-freeze | freeze-rosters | extract-stats [--date YYYY-MM-DD] [--roster-date YYYY-MM-DD] [--warehouse-dir PATH]
     python -m fantasyxii highlights [--date YYYY-MM-DD]
     python -m fantasyxii league-docs [--out DIR]
     python -m fantasyxii spring-training [--pitches-dir DIR] [--out DIR] [--min-pa N] [--min-bf N] [--open]
@@ -36,7 +36,11 @@ def _daily(args):
         print("--date only applies to extract-stats", file=sys.stderr)
         sys.exit(1)
     if args.stage == "extract-stats":
-        extract_stats(stats_date=args.date)
+        extract_stats(
+            stats_date=args.date,
+            roster_date=getattr(args, "roster_date", None),
+            warehouse_dir=getattr(args, "warehouse_dir", None),
+        )
         return
     dispatch = {
         "schedule-freeze": schedule_freeze,
@@ -52,7 +56,7 @@ def _daily(args):
 
 def _highlights(args):
     from fantasyxii.stats.highlights import main
-    main(stats_date=args.date)
+    main(stats_date=args.date, roster_date=getattr(args, "roster_date", None))
 
 
 def _league_docs(args):
@@ -104,6 +108,22 @@ def main():
         metavar="YYYY-MM-DD",
         help="Slate date for extract-stats only (default: freeze_time.json date)",
     )
+    p_dy.add_argument(
+        "--roster-date",
+        dest="roster_date",
+        type=str,
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="Use a different date's roster for fantasy ownership (backfill use-case)",
+    )
+    p_dy.add_argument(
+        "--warehouse-dir",
+        dest="warehouse_dir",
+        type=str,
+        default=None,
+        metavar="PATH",
+        help="Directory of local game_*_YYYYMMDD_feed_live.json.gz files (skips Stats API)",
+    )
     p_dy.set_defaults(func=_daily)
 
     # highlights
@@ -114,6 +134,14 @@ def main():
         default=None,
         metavar="YYYY-MM-DD",
         help="Slate date (default: freeze_time.json date)",
+    )
+    p_hl.add_argument(
+        "--roster-date",
+        dest="roster_date",
+        type=str,
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="Roster date for ownership lookup when stats lack embedded fantasy columns",
     )
     p_hl.set_defaults(func=_highlights)
 

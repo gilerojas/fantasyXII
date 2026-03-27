@@ -76,20 +76,36 @@ def _fmt_ip(ip: float) -> str:
     return f"{outs // 3}.{outs % 3}"
 
 
-def main(*, stats_date: str | None = None) -> None:
+def main(*, stats_date: str | None = None, roster_date: str | None = None) -> None:
     date = stats_date if stats_date is not None else load_freeze_date()
+    r_date = roster_date if roster_date is not None else date
     month = date[:7]
-    log.info("Generating highlights for %s", date)
+    r_month = r_date[:7]
+    log.info("Generating highlights for %s (roster: %s)", date, r_date)
 
     try:
         bat = pd.read_csv(DAILY_STATS_DIR / month / f"batting_{date}.csv")
         pit = pd.read_csv(DAILY_STATS_DIR / month / f"pitching_{date}.csv")
-        rost = pd.read_csv(DAILY_ROSTERS_DIR / month / f"rosters_{date}.csv")
-        with open(MLB_ID_CACHE_FILE) as f:
-            id_map = json.load(f)
     except FileNotFoundError as e:
-        log.warning("Missing input — skipping: %s", e)
+        log.warning("Missing stats input — skipping: %s", e)
         return
+
+    # Roster + id_map needed only when stats CSVs lack embedded fantasy columns
+    stats_have_fantasy = "fantasy_team_abbrev" in bat.columns
+    rost = pd.DataFrame()
+    id_map: dict = {}
+    if not stats_have_fantasy:
+        roster_path = DAILY_ROSTERS_DIR / r_month / f"rosters_{r_date}.csv"
+        if not roster_path.exists():
+            log.warning("Roster not found for %s and stats lack fantasy columns — skipping: %s", r_date, roster_path)
+            return
+        try:
+            rost = pd.read_csv(roster_path)
+            with open(MLB_ID_CACHE_FILE) as f:
+                id_map = json.load(f)
+        except FileNotFoundError as e:
+            log.warning("Missing roster/cache input — skipping: %s", e)
+            return
 
     bat = _merge_ownership(bat, rost, id_map)
     pit = _merge_ownership(pit, rost, id_map)

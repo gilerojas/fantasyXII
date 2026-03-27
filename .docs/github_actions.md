@@ -12,6 +12,22 @@ Production automation for **schedule freeze time**, **poll + freeze rosters**, a
 
 Cron comments in the YAML use **America/Santo_Domingo** as the reference (UTC−4 standard time). GitHub’s `schedule` is always **UTC**; adjust crons when DST rules matter.
 
+## Local Git vs Actions (avoid “divergent branches” on pull)
+
+Workflows **commit and push to `main`** (`freeze_time.json`, rosters, stats). Your machine also commits, so `main` and `origin/main` often **diverge**. Git 2.27+ then refuses a plain `git pull` until you choose merge vs rebase.
+
+**Recommended for this repo** (replay your work on top of what Actions pushed):
+
+```bash
+cd /path/to/fantasyXII
+git config pull.rebase true
+git config rebase.autoStash true   # optional: stash dirty tree during pull
+```
+
+Use `--global` on `pull.rebase` if you want that default for all repositories. After that, **`git pull`** and VS Code **Sync** / **Pull** should rebase instead of failing.
+
+**Habit:** `git pull` before you start editing, then commit and `git push`. If you already diverged: `git pull --rebase origin main`, resolve any conflicts, then `git push`.
+
 ## Repository secrets
 
 Configure these in **Settings → Secrets and variables → Actions**:

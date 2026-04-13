@@ -52,6 +52,10 @@ VALID_CATEGORIES: list[str] = [
     "K", "QS", "W", "ERA", "WHIP", "K/9", "SVHD",
 ]
 
+# Same order as VALID_CATEGORIES: batting block then pitching (H2H / carousel tables).
+BATTER_H2H_CATEGORIES: list[str] = VALID_CATEGORIES[:7]
+PITCHER_H2H_CATEGORIES: list[str] = VALID_CATEGORIES[7:]
+
 CATEGORY_DIRECTION: dict[str, bool] = {
     "H": True, "R": True, "HR": True, "TB": True, "RBI": True,
     "SB": True, "OPS": True, "K": True, "QS": True, "W": True,

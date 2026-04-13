@@ -1,7 +1,7 @@
 """
-FantasyXII – Weekly Outputs Generator
+FantasyXII – Matchup-period stats (on-disk filenames still use week_*)
 
-Pulls box scores from ESPN and produces:
+Pulls box scores from ESPN for a matchup period and produces:
   - data/processed/weekly_team_stats/week_XX_team_stats.csv
   - data/processed/weekly_summaries/week_XX.csv
 """
@@ -85,8 +85,8 @@ def _matchup_summary(box_scores, week: int) -> pd.DataFrame:
 
 def main(week: int | None = None) -> None:
     week = week or infer_next_week()
-    log.info("Generating week %d outputs", week)
+    log.info("Generating matchup period %d outputs", week)
     box = connect_to_league().box_scores(matchup_period=week)
     _team_stats(box, week)
     _matchup_summary(box, week)
-    log.info("Weekly outputs complete")
+    log.info("Matchup period outputs complete")

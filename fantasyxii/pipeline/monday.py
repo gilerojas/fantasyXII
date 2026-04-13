@@ -1,10 +1,10 @@
 """
 FantasyXII – Monday Workflow Orchestrator
 
-Runs the full weekly pipeline with a single command. Includes per-step
+Runs the full matchup-period pipeline with a single command. Includes per-step
 wall-clock timing and a --dry-run flag.
 
-Usage: python -m fantasyxii monday [--week N] [--dry-run] [--skip-*]
+Usage: python -m fantasyxii monday [--matchup N] [--dry-run] [--skip-*]
 """
 
 import time
@@ -27,7 +27,9 @@ def run(
     skip_stats: bool = False,
     skip_visuals: bool = False,
     skip_predictions: bool = False,
+    skip_export: bool = False,
     dry_run: bool = False,
+    carousel: bool = False,
 ) -> None:
     print(f"\n=== {LEAGUE_NAME} Monday Workflow ===\n")
     if dry_run:
@@ -76,6 +78,33 @@ def run(
         done.append("Predictions")
     else:
         print("Step 3: [SKIPPED]")
+
+    # 4. Web Export
+    if not skip_export:
+        if dry_run:
+            print("Step 4: [DRY RUN] Would run Web Export")
+        else:
+            from fantasyxii.pipeline.export_web import main as export_web
+            _timed("Web Export", export_web)
+        done.append("Web Export")
+    else:
+        print("Step 4: [SKIPPED]")
+
+    # 5. Matchup carousel (ordered images under outputs/matchup_{N}/)
+    if carousel:
+        if dry_run:
+            print("Step 5: [DRY RUN] Would build matchup carousel images")
+            done.append("Carousel")
+        else:
+            from fantasyxii.pipeline.carousel import infer_latest_completed_matchup_from_disk
+            from fantasyxii.pipeline.carousel import main as carousel_main
+
+            cm = week if week is not None else infer_latest_completed_matchup_from_disk()
+            if cm is None:
+                print("Step 5: [SKIPPED] Carousel — no --matchup and no weekly_team_stats on disk")
+            else:
+                _timed("Matchup carousel", carousel_main, cm)
+            done.append("Carousel")
 
     print("\n=== Complete ===")
     for d in done:

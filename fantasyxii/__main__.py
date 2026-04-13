@@ -2,8 +2,9 @@
 FantasyXII CLI
 
 Usage:
-    python -m fantasyxii monday  [--week N] [--dry-run] [--skip-stats] [--skip-visuals] [--skip-predictions]
-    python -m fantasyxii weekly  [--week N]
+    python -m fantasyxii monday  [--matchup N] [--dry-run] [--carousel] [--skip-stats] [--skip-visuals] [--skip-predictions] [--skip-export]
+    python -m fantasyxii carousel [--matchup N] [--out DIR] [--skip-mvp] [--no-sync-daily-stats]
+    python -m fantasyxii weekly  [--matchup N]
     python -m fantasyxii daily   schedule-freeze | freeze-rosters | extract-stats [--date YYYY-MM-DD] [--roster-date YYYY-MM-DD] [--warehouse-dir PATH]
     python -m fantasyxii highlights [--date YYYY-MM-DD]
     python -m fantasyxii league-docs [--out DIR]
@@ -21,7 +22,9 @@ def _monday(args):
         skip_stats=args.skip_stats,
         skip_visuals=args.skip_visuals,
         skip_predictions=args.skip_predictions,
+        skip_export=args.skip_export,
         dry_run=args.dry_run,
+        carousel=getattr(args, "carousel", False),
     )
 
 
@@ -64,6 +67,24 @@ def _league_docs(args):
     export_docs(out_dir=args.out)
 
 
+def _export_web(args):
+    from fantasyxii.pipeline.export_web import main as export_web
+    export_web(out_dir=args.out)
+
+
+def _carousel(args):
+    from pathlib import Path
+
+    from fantasyxii.pipeline.carousel import main as carousel_main
+
+    carousel_main(
+        args.matchup,
+        out_dir=Path(args.out).expanduser() if args.out else None,
+        skip_mvp=args.skip_mvp,
+        sync_daily_stats=not args.no_sync_daily_stats,
+    )
+
+
 def _spring_training(args):
     from pathlib import Path
 
@@ -85,17 +106,44 @@ def main():
     sub = parser.add_subparsers(dest="command")
 
     # monday
-    p_mon = sub.add_parser("monday", help="Run the full Monday workflow")
-    p_mon.add_argument("--week", type=int)
+    p_mon = sub.add_parser("monday", help="Run the full Monday workflow (per ESPN matchup period)")
+    p_mon.add_argument(
+        "--matchup",
+        "--week",
+        type=int,
+        dest="week",
+        metavar="N",
+        help="ESPN matchup period (1-based). Alias: --week. Periods may span multiple calendar weeks.",
+    )
     p_mon.add_argument("--dry-run", action="store_true")
     p_mon.add_argument("--skip-stats", action="store_true")
     p_mon.add_argument("--skip-visuals", action="store_true")
     p_mon.add_argument("--skip-predictions", action="store_true")
+    p_mon.add_argument(
+        "--skip-export",
+        action="store_true",
+        help="Skip MalliHub / web export (export-web)",
+    )
+    p_mon.add_argument(
+        "--carousel",
+        action="store_true",
+        help="After workflow, build outputs/matchup_{N}/ carousel (uses --matchup or latest week on disk)",
+    )
     p_mon.set_defaults(func=_monday)
 
     # weekly
-    p_wk = sub.add_parser("weekly", help="Generate weekly stats and summaries")
-    p_wk.add_argument("--week", type=int)
+    p_wk = sub.add_parser(
+        "weekly",
+        help="Generate team stats and matchup summaries for one ESPN matchup period",
+    )
+    p_wk.add_argument(
+        "--matchup",
+        "--week",
+        type=int,
+        dest="week",
+        metavar="N",
+        help="ESPN matchup period (1-based). Alias: --week.",
+    )
     p_wk.set_defaults(func=_weekly)
 
     # daily
@@ -157,6 +205,51 @@ def main():
         help="Output directory (default: project .docs/)",
     )
     p_ld.set_defaults(func=_league_docs)
+    
+    # export-web
+    p_ew = sub.add_parser(
+        "export-web",
+        help="Export data for MalliHub to Google Drive (or local override)",
+    )
+    p_ew.add_argument(
+        "--out",
+        type=str,
+        default=None,
+        help="Local output directory. If unset, pushes to Google Drive mallitalytics:FantasyXII/ instead.",
+    )
+    p_ew.set_defaults(func=_export_web)
+
+    # carousel — ordered matchup images under outputs/matchup_{N}/
+    p_car = sub.add_parser(
+        "carousel",
+        help="Build matchup carousel PNGs (results, standings, Monday visuals, MVP)",
+    )
+    p_car.add_argument(
+        "--matchup",
+        "--week",
+        type=int,
+        dest="matchup",
+        metavar="N",
+        default=None,
+        help="ESPN matchup period. If omitted, uses latest week_*_team_stats.csv on disk.",
+    )
+    p_car.add_argument(
+        "--out",
+        type=str,
+        default=None,
+        help="Output directory (default: outputs/matchup_{N}/)",
+    )
+    p_car.add_argument(
+        "--skip-mvp",
+        action="store_true",
+        help="Skip daily-stats MVP slide (placeholder only)",
+    )
+    p_car.add_argument(
+        "--no-sync-daily-stats",
+        action="store_true",
+        help="Skip rclone sync of daily_stats into data/processed/daily_stats/ (use when already synced)",
+    )
+    p_car.set_defaults(func=_carousel)
 
     # spring-training (Mallitalytics MLB warehouse Parquet)
     p_st = sub.add_parser(

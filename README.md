@@ -50,12 +50,12 @@ If **`.docs/league_snapshot.json`** exists (`fantasyxii league-docs`), rosters a
 Everything goes through the CLI (after `pip install -e .` you can use either form):
 
 ```bash
-# Full Monday workflow
-fantasyxii monday --week 3
-# same as: python -m fantasyxii monday --week 3
+# Full Monday workflow (N = ESPN matchup period; may be longer than one calendar week)
+fantasyxii monday --matchup 3
+# same: fantasyxii monday --week 3   # alias
 
-# Just the weekly stats
-fantasyxii weekly --week 3
+# Just the matchup CSVs (team stats + matchup summary)
+fantasyxii weekly --matchup 3
 
 # Daily pipeline stages
 fantasyxii daily schedule-freeze
@@ -67,6 +67,21 @@ fantasyxii highlights --date 2026-03-25
 
 # Dry run (shows what would execute without writing data)
 fantasyxii monday --dry-run
+
+# Monday workflow + ordered carousel images under outputs/matchup_{N}/
+fantasyxii monday --matchup 1 --skip-predictions --carousel
+
+# Carousel only (results, standings, recap, team summary, barplots, MVP)
+# By default, before MVP: rclone sync only the needed YYYY-MM folders into
+# data/processed/daily_stats/ (fast local reads). Override remote with FANTASYXII_DAILY_STATS_REMOTE_BASE.
+fantasyxii carousel --matchup 1
+# Skip sync if you already synced (second run same machine):
+# fantasyxii carousel --matchup 1 --no-sync-daily-stats
+# Optional: FANTASYXII_WEB_DATA_JSON=/path/to/web_data.json
+#
+# Carousel builds always refresh the weekly recap + barplot PNGs with the deck footer
+# (slides 03 and 05). Cumulative team summary (04) is only generated if missing so the
+# pandas Styler export stays unchanged when it already exists.
 
 # Daily highlights + league reference (needs .env)
 fantasyxii highlights
@@ -109,6 +124,7 @@ fantasyXII/
 | Prediction CSVs | `data/processed/weekly_predictions_csv/` |
 | Weekly records | `data/processed/records/` |
 | Generated PNGs | `outputs/` |
+| Matchup carousel (ordered slides) | `outputs/matchup_{N}/` (`01_results.png` … `06_mvp.png`) |
 | League docs (MD + JSON) | `.docs/` |
 | Spring training (team chart + PDF) | `outputs/spring_training/st_fantasy_team_chart.png`, `st_fantasy_league_by_team.pdf` + `.docs/spring_training_summary.md` |
 

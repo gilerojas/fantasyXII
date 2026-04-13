@@ -11,8 +11,8 @@ _SD_TZ = ZoneInfo("America/Santo_Domingo")
 
 def infer_next_week(stats_dir: str | Path | None = None) -> int:
     """
-    Infer the next unprocessed fantasy week by scanning existing team stats.
-    Falls back to ESPN API if no local files exist yet.
+    Infer the next unprocessed ESPN matchup period by scanning existing team stats
+    files (still named week_* on disk). Falls back to ESPN if no local files exist.
     """
     stats_dir = Path(stats_dir) if stats_dir else WEEKLY_STATS_DIR
     week_numbers: list[int] = []
@@ -27,7 +27,9 @@ def infer_next_week(stats_dir: str | Path | None = None) -> int:
         return max(week_numbers) + 1
 
     from fantasyxii.espn_client import connect_to_league
-    return connect_to_league().current_matchup_period - 1
+
+    league = connect_to_league()
+    return league.currentMatchupPeriod - 1
 
 
 def load_freeze_date() -> str:

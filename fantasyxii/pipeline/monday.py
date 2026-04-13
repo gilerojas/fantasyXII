@@ -84,8 +84,18 @@ def run(
         if dry_run:
             print("Step 4: [DRY RUN] Would run Web Export")
         else:
+            from fantasyxii.config import DAILY_STATS_DIR, PROJECT_ROOT
             from fantasyxii.pipeline.export_web import main as export_web
-            _timed("Web Export", export_web)
+
+            # Write project web_data.json so the carousel (and MalliHub local) match Drive;
+            # a stale local file would otherwise override rclone when building slides.
+            _timed(
+                "Web Export",
+                export_web,
+                str(PROJECT_ROOT),
+                str(DAILY_STATS_DIR),
+                also_upload=True,
+            )
         done.append("Web Export")
     else:
         print("Step 4: [SKIPPED]")

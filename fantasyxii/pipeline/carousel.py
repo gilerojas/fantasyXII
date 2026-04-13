@@ -4,11 +4,12 @@ Build ordered matchup carousel images under outputs/matchup_{N}/.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
 
-from fantasyxii.config import WEEKLY_STATS_DIR, setup_logging
+from fantasyxii.config import DAILY_STATS_DIR, PROJECT_ROOT, WEEKLY_STATS_DIR, setup_logging
 from fantasyxii.helpers.matchup_dates import dates_inclusive, matchup_date_range
 from fantasyxii.io.remote_data import (
     default_local_web_data_path,
@@ -41,6 +42,7 @@ def main(
     web_data_local: Path | None = None,
     skip_mvp: bool = False,
     sync_daily_stats: bool = True,
+    export_web_first: bool = False,
 ) -> list[Path]:
     if matchup is None:
         matchup = infer_latest_completed_matchup_from_disk()
@@ -50,20 +52,36 @@ def main(
     start, end = matchup_date_range(matchup)
     log.info("Matchup %d date range %s → %s", matchup, start, end)
 
-    local_override = web_data_local
-    if local_override is None:
-        env_local = os.getenv("FANTASYXII_WEB_DATA_JSON")
-        if env_local:
-            local_override = Path(env_local).expanduser()
-        elif default_local_web_data_path().is_file():
-            local_override = default_local_web_data_path()
+    if export_web_first:
+        from fantasyxii.pipeline.export_web import main as export_web
 
-    web_data = load_web_data_json(local_path=local_override if local_override and local_override.is_file() else None)
-    log.info(
-        "Loaded web_data (matchups=%d, standings=%d)",
-        len(web_data.get("matchups", [])),
-        len(web_data.get("standings", [])),
-    )
+        export_web(out_dir=str(PROJECT_ROOT), daily_stats_dir=str(DAILY_STATS_DIR))
+        web_path = PROJECT_ROOT / "web_data.json"
+        with open(web_path) as f:
+            web_data = json.load(f)
+        log.info(
+            "Loaded web_data from fresh ESPN export (%s): matchups=%d, standings=%d",
+            web_path,
+            len(web_data.get("matchups", [])),
+            len(web_data.get("standings", [])),
+        )
+    else:
+        local_override = web_data_local
+        if local_override is None:
+            env_local = os.getenv("FANTASYXII_WEB_DATA_JSON")
+            if env_local:
+                local_override = Path(env_local).expanduser()
+            elif default_local_web_data_path().is_file():
+                local_override = default_local_web_data_path()
+
+        web_data = load_web_data_json(
+            local_path=local_override if local_override and local_override.is_file() else None
+        )
+        log.info(
+            "Loaded web_data (matchups=%d, standings=%d)",
+            len(web_data.get("matchups", [])),
+            len(web_data.get("standings", [])),
+        )
 
     bat_top3: list | None = None
     pit_top3: list | None = None

@@ -41,6 +41,11 @@ LEAGUE_YEAR = 2026
 LEAGUE_NAME = "FantasyXII"
 BRAND_NAME = "Mallitalytics"
 
+# Weekly recap "record" flags compare the current matchup to prior weeks' team totals.
+# Matchup 1 is often a non-standard length (e.g. opener week); excluding it avoids
+# every category in matchup 2+ looking like "worst record" vs inflated week-1 totals.
+RECORD_HISTORY_MIN_WEEK: int = 2
+
 # ESPN abbreviation quirks -> canonical name.
 TEAM_ALIASES: dict[str, str] = {}
 

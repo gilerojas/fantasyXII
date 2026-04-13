@@ -36,12 +36,21 @@ def connect_to_league() -> League:
     swid = _strip_env(os.getenv("ESPN_SWID"))
 
     try:
-        return League(
+        # Use fetch_league=False so we can skip _fetch_players(), which downloads
+        # every MLB player from ESPN and can hang on slow connections. The player
+        # map is not needed for box_scores() or team-level stat extraction.
+        lg = League(
             league_id=int(raw_id),
             year=year,
             espn_s2=espn_s2,
             swid=swid,
+            fetch_league=False,
         )
+        lg._fetch_players = lambda: None  # skip the massive all-players endpoint
+        lg.fetch_league()
+        if lg._box_score_class is None:
+            lg._box_score_class = lg._set_scoring_class(lg.scoring_type)
+        return lg
     except ESPNUnknownError as e:
         msg = (
             f"ESPN API error while opening league {raw_id} (year={year}): {e}\n"

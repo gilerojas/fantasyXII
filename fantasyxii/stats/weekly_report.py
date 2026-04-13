@@ -24,6 +24,7 @@ from fantasyxii.config import (
     COLORS,
     BRAND_NAME,
     LEAGUE_NAME,
+    RECORD_HISTORY_MIN_WEEK,
     RECORDS_DIR,
     WEEKLY_STATS_DIR,
     WEEKLY_TABLE_IMAGES_DIR,
@@ -59,8 +60,10 @@ def _load_week(week: int) -> pd.DataFrame:
 
 
 def _load_history(up_to: int) -> pd.DataFrame:
+    """Weeks ``RECORD_HISTORY_MIN_WEEK`` .. ``up_to``-1 (skip short / opener matchup 1 by default)."""
     dfs = []
-    for w in range(1, up_to):
+    start = max(1, RECORD_HISTORY_MIN_WEEK)
+    for w in range(start, up_to):
         try:
             dfs.append(_load_week(w))
         except FileNotFoundError:

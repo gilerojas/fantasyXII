@@ -9,6 +9,7 @@ Usage:
     python -m fantasyxii highlights [--date YYYY-MM-DD]
     python -m fantasyxii league-docs [--out DIR]
     python -m fantasyxii spring-training [--pitches-dir DIR] [--out DIR] [--min-pa N] [--min-bf N] [--open]
+    python -m fantasyxii supabase-sync [--all | --date YYYY-MM-DD] [--env-file PATH] [--service-role-key-file PATH] [--dry-run] ...
 """
 
 import argparse
@@ -82,7 +83,14 @@ def _carousel(args):
         out_dir=Path(args.out).expanduser() if args.out else None,
         skip_mvp=args.skip_mvp,
         sync_daily_stats=not args.no_sync_daily_stats,
+        export_web_first=getattr(args, "export_web_first", False),
     )
+
+
+def _supabase_sync(args):
+    from fantasyxii.pipeline.supabase_sync import main_cli
+
+    main_cli(args)
 
 
 def _spring_training(args):
@@ -249,6 +257,11 @@ def main():
         action="store_true",
         help="Skip rclone sync of daily_stats into data/processed/daily_stats/ (use when already synced)",
     )
+    p_car.add_argument(
+        "--export-web-first",
+        action="store_true",
+        help="Refresh web_data.json from ESPN (writes project web_data.json) before results/standings slides",
+    )
     p_car.set_defaults(func=_carousel)
 
     # spring-training (Mallitalytics MLB warehouse Parquet)
@@ -286,6 +299,85 @@ def main():
         help="Also export league-wide PNG tables (dataframe_image)",
     )
     p_st.set_defaults(func=_spring_training)
+
+    # supabase-sync — local Drive -> Supabase mirror (does not change Drive workflows)
+    p_sb = sub.add_parser(
+        "supabase-sync",
+        help="Sync daily_stats + rosters + web_data.json from Google Drive into Supabase (local only)",
+    )
+    p_sb.add_argument(
+        "--all",
+        action="store_true",
+        help="Discover all roster/stat dates via rclone lsf on the Drive remotes and upsert each",
+    )
+    p_sb.add_argument(
+        "--date",
+        type=str,
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="Sync a single slate date (batting, pitching, rosters if present on Drive)",
+    )
+    p_sb.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Parse and validate CSVs but do not write to Supabase",
+    )
+    p_sb.add_argument(
+        "--no-validate",
+        action="store_true",
+        help="Skip weekly matchup validation against web_data.json",
+    )
+    p_sb.add_argument(
+        "--validate-all-weeks",
+        action="store_true",
+        help="Validate every matchup week 1–21 (slow); default validates only meta.week from web_data.json",
+    )
+    p_sb.add_argument(
+        "--reports-dir",
+        type=str,
+        default=None,
+        help="Where to write sync_report_*.json/.md (default: ./validation_reports)",
+    )
+    p_sb.add_argument(
+        "--stats-remote",
+        type=str,
+        default=None,
+        help="Override rclone remote base for daily_stats (default env FANTASYXII_DAILY_STATS_REMOTE_BASE)",
+    )
+    p_sb.add_argument(
+        "--rosters-remote",
+        type=str,
+        default=None,
+        help="Override rclone remote base for rosters (default env FANTASYXII_ROSTERS_REMOTE_BASE)",
+    )
+    p_sb.add_argument(
+        "--web-remote",
+        type=str,
+        default=None,
+        help="Override rclone path for web_data.json (default env FANTASYXII_WEB_DATA_REMOTE)",
+    )
+    p_sb.add_argument(
+        "--workers",
+        type=int,
+        default=8,
+        help="Parallel dates for --all (default 8)",
+    )
+    p_sb.add_argument(
+        "--env-file",
+        type=str,
+        default=None,
+        metavar="PATH",
+        help="Load Supabase (and other) vars from this .env file after .env/.env.local "
+        "(e.g. path to MalliHub/.env.local)",
+    )
+    p_sb.add_argument(
+        "--service-role-key-file",
+        type=str,
+        default=None,
+        metavar="PATH",
+        help="File whose first line is the Supabase service_role JWT (use if you keep it out of .env.local)",
+    )
+    p_sb.set_defaults(func=_supabase_sync)
 
     args = parser.parse_args()
     if not args.command:

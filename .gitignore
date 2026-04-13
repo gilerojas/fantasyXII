@@ -4,11 +4,24 @@ __pycache__/
 *.egg-info/
 dist/
 build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 
-# Environment
+# Environment (never commit real credentials)
 .env
+.env*.local
 .venv/
 env_*/
+
+# Ad-hoc secret files (Supabase service_role on disk, etc.)
+.secrets/
+*.pem
+
+# Root ESPN / carousel snapshot (regenerate: `fantasyxii export-web` or monday workflow; or rclone)
+/web_data.json
 
 # Mac
 .DS_Store
@@ -23,6 +36,9 @@ logs/*
 # Auto-generated outputs
 outputs/
 *.png
+
+# Local supabase-sync reports
+validation_reports/
 
 # Large data artifacts
 data/processed/daily_stats/

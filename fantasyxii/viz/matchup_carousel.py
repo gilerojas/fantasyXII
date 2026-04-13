@@ -835,18 +835,14 @@ def ensure_monday_visuals(week: int) -> dict[str, Path]:
 
 
 def prepare_monday_visuals_for_carousel(matchup: int) -> dict[str, Path]:
-    """
-    Regenerate recap + barplots with carousel footer; team summary only if missing
-    (preserve Styler look; do not force regen).
-    """
+    """Regenerate recap, cumulative team summary through this matchup, and barplots (carousel footers)."""
     from fantasyxii.stats.weekly_report import main as report_main
     from fantasyxii.viz.team_summary import main as summary_main
     from fantasyxii.viz.weekly_bars import main as bars_main
 
     p = paths_for_monday_visuals(matchup)
     report_main(week=matchup, carousel_matchup=matchup, carousel_slide="03")
-    if not p["team_summary"].is_file():
-        summary_main(week=matchup)
+    summary_main(week=matchup)
     bars_main(week=matchup, carousel_matchup=matchup, carousel_slide="05")
     return p
 

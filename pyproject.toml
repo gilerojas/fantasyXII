@@ -8,6 +8,7 @@ version = "1.0.0"
 description = "FantasyXII – Automated fantasy baseball analytics by Mallitalytics (2026)"
 requires-python = ">=3.10"
 dependencies = [
+    "supabase>=2.4.0",
     "dataframe_image",
     "espn_api",
     "matplotlib",

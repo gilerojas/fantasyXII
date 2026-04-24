@@ -95,6 +95,11 @@ jobs:
             fi
           done
 
+      - name: Export web snapshot to Drive (ESPN → web_data.json)
+        run: |
+          source .venv/bin/activate
+          python -m fantasyxii export-web
+
       - name: Mirror Drive warehouse into Supabase
         run: |
           source .venv/bin/activate

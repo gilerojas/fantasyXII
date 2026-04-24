@@ -1,0 +1,101 @@
+# Drive -> Supabase mirror + 3-day MLB box score re-pull (scoring corrections).
+# Runs after morning extract (see extract_and_highlight.yml); requires rclone + Supabase service role.
+
+name: Supabase sync (daily + 3-day re-extract)
+
+permissions:
+  contents: read
+
+on:
+  schedule:
+    - cron: "15 11 * * *" # ~15 min after extract_and_highlight (10:00 UTC)
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install project
+        run: |
+          python -m venv .venv
+          source .venv/bin/activate
+          pip install -U pip
+          pip install -e .
+
+      - name: Load ESPN + Supabase env
+        run: |
+          echo "ESPN_LEAGUE_ID=${{ secrets.ESPN_LEAGUE_ID }}" >> .env
+          echo "ESPN_S2=${{ secrets.ESPN_S2 }}" >> .env
+          echo "ESPN_SWID=${{ secrets.ESPN_SWID }}" >> .env
+          echo "SUPABASE_URL=${{ secrets.SUPABASE_URL }}" >> .env
+          echo "SUPABASE_SERVICE_ROLE_KEY=${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}" >> .env
+          if [ -n "${{ secrets.LEAGUE_YEAR }}" ]; then echo "LEAGUE_YEAR=${{ secrets.LEAGUE_YEAR }}" >> .env; fi
+
+      - name: Install rclone
+        env:
+          RCLONE_B64: ${{ secrets.RCLONE_CONFIG_BASE64 }}
+        run: |
+          if [ -z "$RCLONE_B64" ]; then
+            echo "RCLONE_CONFIG_BASE64 is required for roster prefetch and Drive upload."
+            exit 1
+          fi
+          curl -sSf https://rclone.org/install.sh | sudo bash
+
+      - name: Decode rclone config
+        env:
+          RCLONE_B64: ${{ secrets.RCLONE_CONFIG_BASE64 }}
+        run: |
+          mkdir -p ~/.config/rclone
+          echo "$RCLONE_B64" | base64 --decode > ~/.config/rclone/rclone.conf
+
+      - name: Re-extract last 3 slate days (America/Santo_Domingo) and upload stats to Drive
+        env:
+          RCLONE_B64: ${{ secrets.RCLONE_CONFIG_BASE64 }}
+        run: |
+          set -e
+          source .venv/bin/activate
+          DATES="$(python3 <<'PY'
+          from datetime import datetime, timedelta
+          from zoneinfo import ZoneInfo
+          z = ZoneInfo("America/Santo_Domingo")
+          base = datetime.now(z).date() - timedelta(days=1)
+          for i in range(3):
+              print((base - timedelta(days=i)).isoformat())
+          PY
+          )"
+          for D in $DATES; do
+            M="${D:0:7}"
+            mkdir -p "data/processed/daily_rosters/$M"
+            echo "Prefetch roster from Drive: rosters_${D}.csv"
+            rclone copy \
+              "mallitalytics:FantasyXII/data/processed/daily_rosters/$M/" \
+              "data/processed/daily_rosters/$M/" \
+              --include "rosters_${D}.csv" --quiet || true
+            if [ ! -f "data/processed/daily_rosters/$M/rosters_${D}.csv" ]; then
+              echo "No roster on disk for $D — skipping extract (freeze may not have run that day)."
+              continue
+            fi
+            echo "Extract stats for $D"
+            python -m fantasyxii daily extract-stats --date "$D"
+            STATS_DIR="data/processed/daily_stats/$M"
+            BAT="$STATS_DIR/batting_${D}.csv"
+            PIT="$STATS_DIR/pitching_${D}.csv"
+            if [ -f "$BAT" ] && [ -f "$PIT" ]; then
+              echo "Upload daily stats for $D to Drive"
+              rclone copy "$STATS_DIR/" "mallitalytics:FantasyXII/data/processed/daily_stats/$M/" \
+                --include "*${D}*.csv" --quiet
+            else
+              echo "No batting/pitching CSVs produced for $D (no games or extract skipped)."
+            fi
+          done
+
+      - name: Mirror Drive warehouse into Supabase
+        run: |
+          source .venv/bin/activate
+          python -m fantasyxii supabase-sync --all

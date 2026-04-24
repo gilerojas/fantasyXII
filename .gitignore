@@ -23,11 +23,17 @@ env_*/
 # Root ESPN / carousel snapshot (regenerate: `fantasyxii export-web` or monday workflow; or rclone)
 /web_data.json
 
+# MalliHub — Next.js app with its own `.git` (nested repo). Use `cd MalliHub` for commits/push.
+MalliHub/
+
 # Mac
 .DS_Store
 
 # Accidental editor/duplicate copies (never commit)
 .git 2/
+# iCloud sync conflict duplicates (e.g. `foo 2.py`, `data 2/`)
+* 2.*
+* 2/
 
 # Logs (keep folder, ignore contents)
 logs/*
@@ -44,4 +50,5 @@ validation_reports/
 data/processed/daily_stats/
 # daily_rosters/ is committed so GitHub Actions can push frozen roster CSVs (FantasyX parity)
 data/processed/mlb_id_cache.json
+data/cache/
 data/processed/team_abbr_to_id.json

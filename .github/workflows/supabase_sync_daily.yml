@@ -8,11 +8,15 @@ permissions:
 
 on:
   schedule:
-    - cron: "15 11 * * *" # ~15 min after extract_and_highlight (10:00 UTC)
+    - cron: "30 13 * * *" # Fallback: 9:30 AM America/Santo_Domingo
+  workflow_run:
+    workflows: ["Extract Stats and Generate Highlights"]
+    types: [completed]
   workflow_dispatch:
 
 jobs:
   sync:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -100,7 +104,20 @@ jobs:
           source .venv/bin/activate
           python -m fantasyxii export-web
 
-      - name: Mirror Drive warehouse into Supabase
+      - name: Mirror recent Drive dates into Supabase
         run: |
+          set -e
           source .venv/bin/activate
-          python -m fantasyxii supabase-sync --all
+          DATES="$(python3 <<'PY'
+          from datetime import datetime, timedelta
+          from zoneinfo import ZoneInfo
+          z = ZoneInfo("America/Santo_Domingo")
+          base = datetime.now(z).date() - timedelta(days=1)
+          for i in range(3):
+              print((base - timedelta(days=i)).isoformat())
+          PY
+          )"
+          for D in $DATES; do
+            echo "Mirror Drive warehouse into Supabase for $D"
+            python -m fantasyxii supabase-sync --date "$D" --workers 1 --no-validate
+          done

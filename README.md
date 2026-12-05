@@ -1,6 +1,8 @@
 # FantasyXII Baseball
 
-Automated tools for managing and analyzing a fantasy baseball league — **2026 season**.
+The engine behind a 12-team ESPN fantasy baseball league in the 2026 season. It pulled the league from ESPN every day, froze rosters before first pitch, joined them with MLB stats, and turned each matchup week into standings, highlights and branded carousels for the league chat. GitHub Actions ran it on a schedule; [MalliHub](https://github.com/gilerojas/mallihub), the league's website, reads what it publishes.
+
+**Status:** the 2026 season is over and the scheduled jobs are off. The league's data (rosters, daily stats, generated tables) was removed from this repo's history to keep members' information private, so the code runs once you point it at your own league in `.env`.
 
 Built by **Mallitalytics**.
 
